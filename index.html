@@ -1,0 +1,212 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>関数グラフ描画</title>
+<style>
+  * { box-sizing: border-box; }
+  body { margin: 0; font-family: system-ui, sans-serif; background: #f6f7f9; color: #222; }
+  header { padding: 10px 14px; font-weight: 600; }
+  #panel { padding: 0 14px 8px; display: flex; flex-direction: column; gap: 6px; }
+  .row { display: flex; align-items: center; gap: 6px; }
+  .dot { width: 12px; height: 12px; border-radius: 50%; flex: none; }
+  .row input { flex: 1; padding: 8px; font-size: 16px; border: 1px solid #ccc; border-radius: 6px; }
+  .row input.err { border-color: #d33; background: #fff3f3; }
+  .row button { padding: 6px 10px; border: none; background: #ddd; border-radius: 6px; }
+  #tools { display: flex; gap: 6px; flex-wrap: wrap; }
+  #tools button { padding: 8px 12px; border: none; border-radius: 6px; background: #2563eb; color: #fff; font-size: 14px; }
+  #wrap { position: relative; margin: 0 14px 14px; height: 65vh; background: #fff; border-radius: 8px; overflow: hidden; box-shadow: 0 1px 3px #0002; }
+  canvas { width: 100%; height: 100%; display: block; touch-action: none; }
+  #coord { position: absolute; right: 8px; bottom: 6px; font-size: 12px; color: #555; background: #fffc; padding: 2px 6px; border-radius: 4px; }
+  #help { padding: 0 14px 14px; font-size: 12px; color: #666; }
+</style>
+</head>
+<body>
+<header>関数グラフ描画</header>
+<div id="panel">
+  <div id="list"></div>
+  <div id="tools">
+    <button id="add">＋ 関数を追加</button>
+    <button id="reset">表示リセット</button>
+  </div>
+</div>
+<div id="wrap">
+  <canvas id="cv"></canvas>
+  <div id="coord"></div>
+</div>
+<div id="help">
+  例: <code>sin(x)</code>, <code>x^2 - 3</code>, <code>2x + 1</code>, <code>exp(-x^2)</code>, <code>abs(x)</code>, <code>log(x)</code>（自然対数）, <code>pi</code>, <code>e</code><br>
+  ドラッグで移動、ホイール／ピンチで拡大縮小
+</div>
+
+<script>
+const COLORS = ['#e11d48', '#2563eb', '#16a34a', '#d97706', '#7c3aed', '#0891b2'];
+const cv = document.getElementById('cv');
+const ctx = cv.getContext('2d');
+const list = document.getElementById('list');
+const coord = document.getElementById('coord');
+
+// view: 中心座標と 1単位あたりのピクセル数
+let view = { cx: 0, cy: 0, scale: 50 };
+let funcs = [];
+
+// ---- 数式 → JS関数 ----
+const ALLOWED = ['sin','cos','tan','asin','acos','atan','sinh','cosh','tanh',
+  'sqrt','cbrt','abs','exp','log','log10','log2','floor','ceil','round','sign','min','max','pi','e','x'];
+
+function compile(src) {
+  let s = src.trim().replace(/^y\s*=/, '').replace(/\s+/g, '');
+  if (!s) return null;
+  // 使える識別子だけ許可
+  const ids = s.match(/[a-z_][a-z0-9_]*/gi) || [];
+  for (const id of ids) if (!ALLOWED.includes(id)) throw new Error('unknown: ' + id);
+  if (/[^0-9a-z_.+\-*/^(),]/i.test(s)) throw new Error('bad char');
+  s = s.replace(/\^/g, '**')
+       .replace(/(^|[^a-z_0-9.])(\d+(?:\.\d+)?)([a-z(])/gi, '$1$2*$3') // 2x, 3(…) → 2*x, 3*(…)
+       .replace(/\)([a-z0-9(])/gi, ')*$1')   // (x+1)(x-1)
+       .replace(/\bx\(/g, 'x*(')
+       .replace(/\bpi\b/g, 'PI').replace(/\be\b/g, 'E');
+  const fn = new Function('x', 'with(Math){return ' + s + ';}');
+  fn(1); // 構文チェック
+  return fn;
+}
+
+// ---- UI ----
+function addFunc(text = '') {
+  const color = COLORS[funcs.length % COLORS.length];
+  const f = { text, fn: null, color };
+  const row = document.createElement('div');
+  row.className = 'row';
+  row.innerHTML = `<span class="dot" style="background:${color}"></span>
+    <span>y =</span><input value="${text}" placeholder="例: sin(x)"><button>✕</button>`;
+  const input = row.querySelector('input');
+  const update = () => {
+    f.text = input.value;
+    try { f.fn = compile(input.value); input.classList.remove('err'); }
+    catch { f.fn = null; input.classList.add('err'); }
+    draw();
+  };
+  input.addEventListener('input', update);
+  row.querySelector('button').onclick = () => {
+    funcs = funcs.filter(g => g !== f); row.remove(); draw();
+  };
+  list.appendChild(row);
+  funcs.push(f);
+  update();
+}
+
+document.getElementById('add').onclick = () => addFunc();
+document.getElementById('reset').onclick = () => { view = { cx: 0, cy: 0, scale: 50 }; draw(); };
+
+// ---- 座標変換 ----
+const W = () => cv.clientWidth, H = () => cv.clientHeight;
+const toPx = (x, y) => [W() / 2 + (x - view.cx) * view.scale, H() / 2 - (y - view.cy) * view.scale];
+const toWorld = (px, py) => [(px - W() / 2) / view.scale + view.cx, -(py - H() / 2) / view.scale + view.cy];
+
+// 目盛り間隔を 1,2,5×10^n から選ぶ
+function niceStep(px) {
+  const raw = px / view.scale;
+  const p = Math.pow(10, Math.floor(Math.log10(raw)));
+  for (const m of [1, 2, 5, 10]) if (m * p >= raw) return m * p;
+}
+const fmt = v => +v.toPrecision(10) + '';
+
+// ---- 描画 ----
+function resize() {
+  const dpr = window.devicePixelRatio || 1;
+  cv.width = W() * dpr; cv.height = H() * dpr;
+  ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+  draw();
+}
+
+function draw() {
+  const w = W(), h = H();
+  ctx.clearRect(0, 0, w, h);
+  const step = niceStep(80);
+  const [x0, y1] = toWorld(0, 0), [x1, y0] = toWorld(w, h);
+  const [ox, oy] = toPx(0, 0);
+
+  // グリッド
+  ctx.strokeStyle = '#eee'; ctx.lineWidth = 1; ctx.beginPath();
+  for (let x = Math.ceil(x0 / step) * step; x <= x1; x += step) { const p = toPx(x, 0)[0]; ctx.moveTo(p, 0); ctx.lineTo(p, h); }
+  for (let y = Math.ceil(y0 / step) * step; y <= y1; y += step) { const p = toPx(0, y)[1]; ctx.moveTo(0, p); ctx.lineTo(w, p); }
+  ctx.stroke();
+
+  // 軸
+  ctx.strokeStyle = '#888'; ctx.beginPath();
+  ctx.moveTo(0, oy); ctx.lineTo(w, oy); ctx.moveTo(ox, 0); ctx.lineTo(ox, h); ctx.stroke();
+
+  // 目盛り数字（軸が画面外なら端に寄せる）
+  ctx.fillStyle = '#666'; ctx.font = '11px system-ui';
+  const ly = Math.min(Math.max(oy + 12, 12), h - 4);
+  const lx = Math.min(Math.max(ox + 4, 4), w - 30);
+  for (let x = Math.ceil(x0 / step) * step; x <= x1; x += step)
+    if (Math.abs(x) > step / 2) ctx.fillText(fmt(x), toPx(x, 0)[0] + 2, ly);
+  for (let y = Math.ceil(y0 / step) * step; y <= y1; y += step)
+    if (Math.abs(y) > step / 2) ctx.fillText(fmt(y), lx, toPx(0, y)[1] - 2);
+
+  // 関数
+  ctx.lineWidth = 2.5;
+  for (const f of funcs) {
+    if (!f.fn) continue;
+    ctx.strokeStyle = f.color; ctx.beginPath();
+    let pen = false, prevY = null;
+    for (let px = 0; px <= w; px += 1) {
+      const x = toWorld(px, 0)[0];
+      let y; try { y = f.fn(x); } catch { y = NaN; }
+      const py = toPx(0, y)[1];
+      // 非有限値や急な跳び（tanの漸近線など）でペンを上げる
+      if (!isFinite(py) || (prevY !== null && Math.abs(py - prevY) > h * 2)) { pen = false; prevY = isFinite(py) ? py : null; continue; }
+      pen ? ctx.lineTo(px, py) : ctx.moveTo(px, py);
+      pen = true; prevY = py;
+    }
+    ctx.stroke();
+  }
+}
+
+// ---- 操作（Pointer Eventsでマウス・タッチ共通） ----
+const pointers = new Map();
+let pinchDist = null;
+
+cv.addEventListener('pointerdown', e => { cv.setPointerCapture(e.pointerId); pointers.set(e.pointerId, [e.offsetX, e.offsetY]); });
+cv.addEventListener('pointermove', e => {
+  const [wx, wy] = toWorld(e.offsetX, e.offsetY);
+  coord.textContent = `x: ${wx.toFixed(3)}, y: ${wy.toFixed(3)}`;
+  if (!pointers.has(e.pointerId)) return;
+  const prev = pointers.get(e.pointerId);
+  pointers.set(e.pointerId, [e.offsetX, e.offsetY]);
+  if (pointers.size === 1) {
+    view.cx -= (e.offsetX - prev[0]) / view.scale;
+    view.cy += (e.offsetY - prev[1]) / view.scale;
+  } else if (pointers.size === 2) {
+    const [a, b] = [...pointers.values()];
+    const d = Math.hypot(a[0] - b[0], a[1] - b[1]);
+    if (pinchDist) zoomAt((a[0] + b[0]) / 2, (a[1] + b[1]) / 2, d / pinchDist);
+    pinchDist = d;
+  }
+  draw();
+});
+const up = e => { pointers.delete(e.pointerId); if (pointers.size < 2) pinchDist = null; };
+cv.addEventListener('pointerup', up);
+cv.addEventListener('pointercancel', up);
+
+function zoomAt(px, py, k) {
+  const [wx, wy] = toWorld(px, py);
+  view.scale = Math.min(Math.max(view.scale * k, 1e-3), 1e6);
+  const [nx, ny] = toWorld(px, py);
+  view.cx += wx - nx; view.cy += wy - ny;
+}
+cv.addEventListener('wheel', e => {
+  e.preventDefault();
+  zoomAt(e.offsetX, e.offsetY, Math.exp(-e.deltaY * 0.001));
+  draw();
+}, { passive: false });
+
+window.addEventListener('resize', resize);
+addFunc('sin(x)');
+addFunc('x^2/4 - 1');
+resize();
+</script>
+</body>
+</html>
