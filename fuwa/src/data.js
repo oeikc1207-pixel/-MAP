@@ -7,7 +7,7 @@ export function unpack(bytes, meta) {
   for (const [k, [off, n, t]] of Object.entries(meta.sec)) g[k] = new TYPES[t](buf, off, n);
   const pos = a => { const o = new Float32Array(a.length); for (let i = 0; i < a.length; i++) o[i] = a[i] / 65535 * 2.4 - 1.1 + (i % 3 === 1 ? 0.95 : 0); return o; };
   const f = (a, s) => Float32Array.from(a, v => v / s);
-  g.pos = pos(g.pos); g.lPos = pos(g.lPos); g.nor = f(g.nor, 32767); g.ao = f(g.ao, 255); g.bent = f(g.bent, 127); g.flow = f(g.flow, 127); g.len = f(g.len, 255 / 0.08);
+  g.pos = pos(g.pos); g.lPos = pos(g.lPos); g.pPos = pos(g.pPos); g.nor = f(g.nor, 32767); g.ao = f(g.ao, 255); g.bent = f(g.bent, 127); g.flow = f(g.flow, 127); g.len = f(g.len, 255 / 0.08);
   return g;
 }
 

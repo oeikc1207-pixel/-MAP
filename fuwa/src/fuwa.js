@@ -8,13 +8,14 @@ import { makeRig } from './rig.js';
 // 口の線は、はしほど細く
 function taper(geo, c, n, m) { const p = geo.attributes.position, q = new THREE.Vector3(), v = new THREE.Vector3(); for (let i = 0; i <= n; i++) { c.getPointAt(i / n, q); const k = 1 - 0.26 * Math.pow(Math.abs(i / n * 2 - 1), 4); for (let j = 0; j <= m; j++) { const a = i * (m + 1) + j; v.fromBufferAttribute(p, a).sub(q).multiplyScalar(k).add(q); p.setXYZ(a, v.x, v.y, v.z); } } return geo; }
 
-export function createFuwa(bytes, meta, U) {
+// lite: スマホ用。毛や編み目の1つ1つを、少ない三角形で描く
+export function createFuwa(bytes, meta, U, lite = false) {
   const g = unpack(bytes, meta), rig = makeRig(), group = new THREE.Group(), shadow = new THREE.Group();
   group.add(rig.root);
   Object.assign(U, { uBones: { value: rig.mats } });
   const tex = new THREE.DataTexture(furTexture(), 512, 512); tex.wrapS = tex.wrapT = THREE.RepeatWrapping; tex.minFilter = THREE.LinearMipmapLinearFilter; tex.magFilter = THREE.LinearFilter; tex.generateMipmaps = true; tex.anisotropy = 4; tex.needsUpdate = true;
   const V3 = a => ({ value: new THREE.Vector3(...a) }), F = v => ({ value: v });
-  const mat = (vs, fs, u = {}, o = {}) => new THREE.RawShaderMaterial({ glslVersion: THREE.GLSL3, vertexShader: vs, fragmentShader: fs, uniforms: { ...U, uTex: { value: tex }, ...u }, ...o });
+  const mat = (vs, fs, u = {}, o = {}) => new THREE.RawShaderMaterial({ glslVersion: THREE.GLSL3, vertexShader: vs, fragmentShader: fs, uniforms: { ...U, uTex: { value: tex }, ...u }, ...o, defines: { TAPS: lite ? 4 : 7, ...o.defines } });
   const smat = (vs, u = {}, o = {}) => mat(vs, S.depthFrag, u, { defines: { SHADOW: 1 }, side: THREE.DoubleSide, ...o });
   const put = (parent, geo, m) => { const x = new THREE.Mesh(geo, m); x.frustumCulled = false; parent.add(x); return x; };
   const attr = (a, n, norm) => new THREE.BufferAttribute(a, n, norm);
@@ -24,16 +25,18 @@ export function createFuwa(bytes, meta, U) {
   const idx = attr(g.idx, 1), sub = ([s, n]) => { const x = new THREE.BufferGeometry(); for (const k in base) x.setAttribute(k, base[k]); x.setIndex(idx); x.setDrawRange(s, n); return x; };
   const skins = [['body', 0, 7.0, 0.84], ['coat', 1, 8.0, 0.92], ['scarf', 2, 5, 0.45]].map(([k, i, sc, b]) => {
     const geo = sub(meta.ranges[k]), m = mat(S.skinVert, S.skinFrag, { uAlb: V3(FUR[i].col), uTexScale: F(sc), uBase: F(b), uPuff: F(0) }, { side: k === 'coat' ? THREE.DoubleSide : THREE.FrontSide });
-    put(shadow, geo, smat(S.skinVert, { uPuff: F(k === 'scarf' ? 0 : 0.35) }));
+    if (k === 'scarf') put(shadow, geo, smat(S.skinVert, { uPuff: F(0.006) })); // 編み目は細かすぎるので、影は下地の筒で代用
     return put(group, geo, m);
   });
 
+  { const p = new THREE.BufferGeometry(); p.setAttribute('position', attr(g.pPos, 3)); p.setAttribute('normal', attr(g.pNor, 3, true)); p.setAttribute('bi', attr(g.pBi, 4)); p.setAttribute('bw', attr(g.pBw, 4, true)); p.setIndex(attr(g.pIdx, 1)); put(shadow, p, smat(S.skinVert, { uPuff: F(0.009) })); } // 影用の粗い体
+
   // 編み糸
-  { const nl = 7, na = 7, p = [], ix = []; for (let i = 0; i <= nl; i++) for (let j = 0; j < na; j++) p.push((j / (na - 1) - 0.5) * 4.7, Math.sin((i / nl - 0.5) * Math.PI) * 0.995, 0);
+  { const nl = lite ? 4 : 6, na = lite ? 5 : 7, p = [], ix = []; for (let i = 0; i <= nl; i++) for (let j = 0; j < na; j++) p.push((j / (na - 1) - 0.5) * 4.7, Math.sin((i / nl - 0.5) * Math.PI) * 0.995, 0);
     for (let i = 0; i < nl; i++) for (let j = 0; j < na - 1; j++) { const a = i * na + j; ix.push(a, a + na, a + 1, a + 1, a + na, a + na + 1); }
     const y = new THREE.InstancedBufferGeometry(); y.setAttribute('position', new THREE.Float32BufferAttribute(p, 3)); y.setIndex(ix); const I = (a, n, q) => new THREE.InstancedBufferAttribute(a, n, q);
     y.setAttribute('iPos', I(g.lPos, 3)); y.setAttribute('iDir', I(g.lDir, 3, true)); y.setAttribute('iNor', I(g.lNor, 3, true)); y.setAttribute('iBent', I(g.lBent, 3, true)); y.setAttribute('iSize', I(g.lSize, 4)); y.setAttribute('bi', I(g.lBi, 4)); y.setAttribute('bw', I(g.lBw, 4, true)); y.instanceCount = g.lPos.length / 3;
-    put(group, y, mat(S.yarnVert, S.yarnFrag, { uAlb: V3(FUR[2].col) }, { side: THREE.DoubleSide })); put(shadow, y, smat(S.yarnVert)); }
+    put(group, y, mat(S.yarnVert, S.yarnFrag, { uAlb: V3(FUR[2].col) }, { side: THREE.DoubleSide })).renderOrder = -1; }
 
   // 顔
   { const f = new THREE.BufferGeometry(), n = g.fPos.length / 3, q = new Float32Array(n); for (let i = 0; i < n; i++) q[i] = faceQ(g.fPos[i * 3], g.fPos[i * 3 + 1]);
@@ -55,8 +58,10 @@ export function createFuwa(bytes, meta, U) {
   const strip = seg => { const p = [], ix = []; for (let i = 0; i < seg; i++) { const t = i / seg; p.push(-1, t, 0, 1, t, 0); } p.push(0, 1, 0); for (let i = 0; i < seg - 1; i++) { const a = i * 2; ix.push(a, a + 1, a + 2, a + 1, a + 3, a + 2); } const e = (seg - 1) * 2; ix.push(e, e + 1, e + 2); return [new THREE.Float32BufferAttribute(p, 3), ix]; };
   const furGeo = (seg, a) => { const G = new THREE.InstancedBufferGeometry(), [p, ix] = strip(seg); G.setAttribute('position', p); G.setIndex(ix); G.setAttribute('aId', a); return G; };
   const fu = { uData: { value: dt }, uW: F(TEX_W), uWidth: F(1), uMinPx: F(0.36), uRoot: F(0.7), uSpec: F(0.05), uRim: F(0.42), uTrans: F(0.12), uLenMul: F(1) };
-  const fur = put(group, furGeo(5, idA), mat(S.furVert, S.furFrag, fu, { side: THREE.DoubleSide }));
-  const furS = put(shadow, furGeo(3, new THREE.InstancedBufferAttribute(sids, 1)), smat(S.furVert, { ...fu, uWidth: F(1.7) }));
+  const fur = put(group, furGeo(lite ? 3 : 5, idA), mat(S.furVert, S.furFrag, fu, { side: THREE.DoubleSide }));
+  const furS = put(shadow, furGeo(lite ? 2 : 3, new THREE.InstancedBufferAttribute(sids, 1)), smat(S.furVert, { ...fu, uWidth: F(1.7) }));
+
+  fur.renderOrder = -2; // 毛を先に描くと、下に隠れる地肌の計算が省ける
 
   const C = new THREE.Vector3(), M = new THREE.Matrix4(), cl = new Float32Array(rig.bones.length * 3);
   const stats = { total: st.n, chosen: 0, drawn: 0 };
@@ -71,7 +76,7 @@ export function createFuwa(bytes, meta, U) {
       idA.clearUpdateRanges(); idA.addUpdateRange(0, k); idA.needsUpdate = true; fur.geometry.instanceCount = k;
       stats.chosen = chosen; stats.drawn = k;
       // 本数を減らした分だけ太くして、見た目の密度を保つ
-      fu.uWidth.value = Math.pow(st.n / chosen, 0.62); furS.geometry.instanceCount = Math.min(chosen, 42000); furS.material.uniforms.uWidth.value = 1.7 * Math.pow(st.n / Math.min(chosen, 42000), 0.3);
+      fu.uWidth.value = Math.pow(st.n / chosen, 0.62); const ns = Math.min(chosen, lite ? 14000 : 42000); furS.geometry.instanceCount = ns; furS.material.uniforms.uWidth.value = 1.7 * Math.pow(st.n / ns, 0.3);
       camR.value.setFromMatrixColumn(camera.matrixWorld, 0); camU.value.setFromMatrixColumn(camera.matrixWorld, 1);
     },
   };

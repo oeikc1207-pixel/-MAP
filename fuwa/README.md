@@ -24,3 +24,12 @@ npm run build   # dist/index.html を作る
 
 動かすときは `fuwa.rig.byName.armL.rotation.z = 0.9` のように骨を回して `fuwa.dirty()` を呼ぶ。
 骨: root, hips, spine, chest, head, arm/fore/hand の L・R, leg/foot の L・R, tail1〜3（マフラーの垂れ）, skirtF/B/L/R（コートのすそ）
+
+## 腕の作り方
+腕を胴に密着させたまま形にすると、そでと胴が1枚の布になって、腕を上げた時に裂ける。だから `tools/shape.mjs` の `LIFT` だけ腕を開いた姿勢で形を作り、`poseBack()` で閉じて「腕を下ろした姿」を基本にしている。
+
+## 軽さの工夫
+- 動かしている間は解像度を下げる（`src/main.js` の `scale`）。止まると元の画質に戻し、絵を重ねてなめらかにする
+- 1コマが重いと、`adapt()` が解像度 → 毛の本数の順に下げる
+- 影は、専用の粗い体（`pPos` など）と少しの毛だけで作る
+- スマホは `lite` で、毛と編み目1つあたりの三角形を減らす

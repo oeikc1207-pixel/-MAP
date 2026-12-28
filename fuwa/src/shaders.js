@@ -26,6 +26,9 @@ vec3 bounceAO(float ao, vec3 a){
   return pow(max(vec3(ao), ((ao*x+y)*ao+z)*ao), vec3(.88,1.,1.2));   // 影は少しあたたかい色に
 }
 float unpackD(vec4 c){ return c.r; }
+#ifndef TAPS
+#define TAPS 7
+#endif
 float shadowAt(vec3 wp, float rnd, int taps, float soft, float bias){
   vec4 s=uShadowMat*vec4(wp,1.); vec3 c=s.xyz*.5+.5;
   if(c.x<.01||c.x>.99||c.y<.01||c.y>.99) return 1.;
@@ -74,7 +77,7 @@ void main(){
   // ---- 光
   vec3 L=uKeyDir, alb=d4.rgb; float ao=d3.w; vec3 bent=normalize(mat3(M)*(d5.xyz+d1.xyz*.02));
   float occ=mix(uRoot,1.,smoothstep(0.,.95,pow(t,.75)));           // 毛の根元ほど暗い
-  float sh=shadowAt(p+N*.012, fract(seed*13.7+uFrame*.618), 7, uShadowSoft, uShadowBias);
+  float sh=shadowAt(p+N*.012, fract(seed*13.7+uFrame*.618), TAPS, uShadowSoft, uShadowBias);
   vec3 Ns=normalize(N+ (cross(cross(T,L),T))*.38 + E/d1.w*.12);     // 毛並みで向きが少しばらつく
   sh=mix(sh,1.,.5*smoothstep(.17,.08,d0.y));                          // 足元はすそで真っ暗になるので、床の照り返しを足す
   float dif=wrapL(dot(Ns,L),.42);
@@ -104,7 +107,12 @@ uniform float uPuff;
 #ifndef SHADOW
 centroid out vec3 vP,vN,vB,vW; centroid out float vAo,vLen;
 #endif
-void main(){ mat4 M=skinM(bi,bw); vec4 w=M*vec4(position+normal*len*uPuff,1.);
+void main(){ mat4 M=skinM(bi,bw); 
+#ifdef SHADOW
+  vec4 w=M*vec4(position+normal*uPuff,1.);
+#else
+  vec4 w=M*vec4(position,1.);
+#endif
 #ifndef SHADOW
   vP=position; vW=w.xyz; vN=mat3(M)*normal; vB=mat3(M)*bent; vAo=ao; vLen=len;
 #endif
@@ -121,7 +129,7 @@ void main(){
   float f=t.r*.7+t2.r*.3;
   vec3 alb=uAlb*mix(.86,1.1,t.g);
   float occ=mix(uBase*.55,min(1.,uBase*1.5),f);
-  float sh=shadowAt(vW+N*.012, hash1(gl_FragCoord.xy+uFrame*17.), 7, uShadowSoft, uShadowBias);
+  float sh=shadowAt(vW+N*.012, hash1(gl_FragCoord.xy+uFrame*17.), TAPS, uShadowSoft, uShadowBias);
   vec3 c=alb*(uKeyCol*wrapL(dot(N,uKeyDir),.42)*sh+ambient(normalize(N+vB*.8))*bounceAO(vAo,alb))*bounceAO(occ,alb);
   o=vec4(c,1.);
 }`;
@@ -135,6 +143,7 @@ centroid out vec3 vN,vW,vB,vD; centroid out vec2 vU; centroid out float vAo, vRn
 void main(){
   mat4 M=skinM(bi,bw); float s=position.y, a=position.x;
   vec3 D=normalize(iDir), N=normalize(iNor-D*dot(iNor,D)), S=cross(D,N);
+  vec3 c=(M*vec4(iPos,1.)).xyz; if(dot(mat3(M)*N,normalize(uCam-c))<-.45){ gl_Position=vec4(2.,2.,2.,1.); return; }   // 裏側の編み目は描かない
   float r=iSize.y*pow(max(0.,1.-pow(abs(s),2.6)),.55), dr=-s*iSize.y/iSize.x*.75;
   vec3 rad=N*cos(a)+S*sin(a);
   vec3 p=iPos+D*iSize.x*s+N*iSize.z*(1.-s*s*1.6)+rad*r;
@@ -153,7 +162,7 @@ void main(){
   N=normalize(N+S*pc*.24+D*pc*.12+S*(fb.r-.45)*.9+D*(fb.g-.5)*.35);
   vec3 alb=uAlb*(.95+.1*vRnd)*mix(.76,1.16,fb.r)*mix(.95,1.04,fb.g);
   float occ=vAo*mix(.7,1.,smoothstep(0.,.75,cos(vU.x)*.5+.5))*mix(.78,1.,smoothstep(-1.,.3,ply));
-  float sh=shadowAt(vW+N*.012, hash1(gl_FragCoord.xy+uFrame*17.), 7, uShadowSoft, uShadowBias);
+  float sh=shadowAt(vW+N*.012, hash1(gl_FragCoord.xy+uFrame*17.), TAPS, uShadowSoft, uShadowBias);
   vec3 V=normalize(uCam-vW); float rim=pow(clamp(1.-dot(N,V),0.,1.),3.);
   vec3 c=alb*(uKeyCol*wrapL(dot(N,uKeyDir),.6)*sh*bounceAO(mix(1.,occ,.5),alb)+ambient(normalize(N+vB*.7))*bounceAO(occ,alb));
   c+=alb*rim*.16*occ;
@@ -221,7 +230,7 @@ void main(){
   float gr=texture(uTex,vec2(vL.x*.5+.2,vL.y*.09)).r; vec3 alb=uAlb*mix(.82,1.12,gr);
   vec2 h=abs(vL.xy)-.2; float hole=smoothstep(.135,.095,length(h)); float rr=length(vL.xy);
   float occ=(1.-.85*hole)*mix(1.,.72,smoothstep(.07,.0,abs(rr-.68)));
-  float sh=shadowAt(vW+N*.012,hash1(gl_FragCoord.xy+uFrame*17.),7,uShadowSoft,uShadowBias);
+  float sh=shadowAt(vW+N*.012,hash1(gl_FragCoord.xy+uFrame*17.),TAPS,uShadowSoft,uShadowBias);
   vec3 c=alb*(uKeyCol*wrapL(dot(N,uKeyDir),.2)*sh+ambient(N))*bounceAO(occ,alb);
   c+=uKeyCol*sh*pow(max(0.,dot(N,H)),60.)*.16*(1.-hole)+ambient(reflect(-V,N))*(.012+.10*pow(clamp(1.-dot(N,V),0.,1.),5.))*(1.-hole);
   o=vec4(c,1.);
