@@ -36,6 +36,8 @@ float shadowAt(vec3 wp, float rnd, int taps, float soft, float bias){
   for(int i=0;i<taps;i++){ float r=sqrt((float(i)+.5)/float(taps))*soft; float t=a+float(i)*2.399963; float d=unpackD(texture(uShadow, c.xy+vec2(cos(t),sin(t))*r)); sum+=smoothstep(0.,.006, d-c.z+bias+.003); }
   return mix(1., sum/float(taps), uShadowAmt);
 }
+// 平方根にして書き出す。1色8ビットの軽い画像でも、段差が見えない
+vec4 enc(vec3 c){ return vec4(sqrt(max(c,0.)*.8),1.); }
 float wrapL(float d, float w){ return max(0.,(d+w)/((1.+w)*(1.+w*.5))); }
 `;
 
@@ -96,7 +98,7 @@ void main(){
 }`;
 export const furFrag = /* glsl */`precision highp float;
 centroid in vec3 vCol; centroid in float vSide; out vec4 o;
-void main(){ o=vec4(max(vCol,0.)*(1.03-.16*vSide*vSide),1.); }`;
+void main(){ o=vec4(sqrt(max(vCol,0.)*(1.03-.16*vSide*vSide)*.8),1.); }`;
 export const depthFrag = /* glsl */`precision highp float; out vec4 o;
 void main(){ o=vec4(1.); }`;
 
@@ -125,13 +127,17 @@ void main(){
   vec3 b=pow(abs(N),vec3(5.)); b/=b.x+b.y+b.z;
   vec3 q=vP*uTexScale;
   vec2 t=texture(uTex,q.zy).rg*b.x+texture(uTex,q.xz+.37).rg*b.y+texture(uTex,q.xy+.11).rg*b.z;
+#ifdef LITE
+  vec2 t2=t;
+#else
   vec2 t2=texture(uTex,q.zy*.43+.2).rg*b.x+texture(uTex,q.xz*.43).rg*b.y+texture(uTex,q.xy*.43+.6).rg*b.z;
+#endif
   float f=t.r*.7+t2.r*.3;
   vec3 alb=uAlb*mix(.86,1.1,t.g);
   float occ=mix(uBase*.55,min(1.,uBase*1.5),f);
   float sh=shadowAt(vW+N*.012, hash1(gl_FragCoord.xy+uFrame*17.), TAPS, uShadowSoft, uShadowBias);
   vec3 c=alb*(uKeyCol*wrapL(dot(N,uKeyDir),.42)*sh+ambient(normalize(N+vB*.8))*bounceAO(vAo,alb))*bounceAO(occ,alb);
-  o=vec4(c,1.);
+  o=enc(c);
 }`;
 
 // ===== 編み糸
@@ -166,7 +172,7 @@ void main(){
   vec3 V=normalize(uCam-vW); float rim=pow(clamp(1.-dot(N,V),0.,1.),3.);
   vec3 c=alb*(uKeyCol*wrapL(dot(N,uKeyDir),.6)*sh*bounceAO(mix(1.,occ,.5),alb)+ambient(normalize(N+vB*.7))*bounceAO(occ,alb));
   c+=alb*rim*.16*occ;
-  o=vec4(c,1.);
+  o=enc(c);
 }`;
 
 // ===== 顔（艶消し）
@@ -192,7 +198,7 @@ void main(){
   vec3 c=alb*(key+ambient(normalize(N+vB*.6))*bounceAO(occ,alb));
   float un=(texture(uTex,vP.xy*1.7).r-.45)*.05;
   c*=mix(vec3(.42,.265,.165),vec3(1.),smoothstep(.985,.90,vQ+un));   // 毛との境目の、細い茶色の線
-  o=vec4(c,1.);
+  o=enc(c);
 }`;
 
 // ===== 目・口・ボタン
@@ -218,11 +224,11 @@ void main(){
   vec2 k=(mat2(.8,.6,-.6,.8)*(h-vec2(.36,.42)))/vec2(.27,.21); float win=smoothstep(1.2,.25,length(k));
   vec3 c=vec3(.0052,.0045,.0042)+win*vec3(.80,.80,.78)*mix(.35,1.,smoothstep(-.9,.9,k.y+k.x*.4));
   c+=ambient(R)*F*.55*smoothstep(-.7,.6,r.y);
-  o=vec4(c,1.);
+  o=enc(c);
 }`;
 export const mouthFrag = /* glsl */`${COMMON}
 centroid in vec3 vN,vW,vL; out vec4 o;
-void main(){ vec3 N=normalize(vN), a=vec3(.052,.030,.021); o=vec4(a*(uKeyCol*wrapL(dot(N,uKeyDir),.3)+ambient(N)),1.); }`;
+void main(){ vec3 N=normalize(vN), a=vec3(.052,.030,.021); o=enc(a*(uKeyCol*wrapL(dot(N,uKeyDir),.3)+ambient(N))); }`;
 export const buttonFrag = /* glsl */`${COMMON}
 centroid in vec3 vN,vW,vL; out vec4 o; uniform vec3 uAlb; uniform sampler2D uTex;
 void main(){
@@ -233,7 +239,7 @@ void main(){
   float sh=shadowAt(vW+N*.012,hash1(gl_FragCoord.xy+uFrame*17.),TAPS,uShadowSoft,uShadowBias);
   vec3 c=alb*(uKeyCol*wrapL(dot(N,uKeyDir),.2)*sh+ambient(N))*bounceAO(occ,alb);
   c+=uKeyCol*sh*pow(max(0.,dot(N,H)),60.)*.16*(1.-hole)+ambient(reflect(-V,N))*(.012+.10*pow(clamp(1.-dot(N,V),0.,1.),5.))*(1.-hole);
-  o=vec4(c,1.);
+  o=enc(c);
 }`;
 
 // ===== 床。背景と同じ色に、影だけ落とす
@@ -249,7 +255,7 @@ void main(){
   float s=mix(1.,sh,uGroundKey*smoothstep(1.7,.3,length(vW.xz)));
   float dk=1.-.15*pow(1.-ao,2.2)-.42*smoothstep(.0,.75,a2);         // 広くて薄い影と、足のきわの接地影
   vec3 k=pow(vec3(dk),vec3(.90,1.,1.10))*s;
-  o=vec4(uBg*mix(vec3(1.),k,.92),1.);
+  o=enc(uBg*mix(vec3(1.),k,.92));
 }`;
 
 // ===== 画面全体
@@ -257,7 +263,7 @@ export const quadVert = `in vec3 position; out vec2 vUv; void main(){ vUv=positi
 export const accFrag = `precision highp float; in vec2 vUv; out vec4 o; uniform sampler2D uA,uB; uniform float uK; void main(){ o=mix(texture(uA,vUv),texture(uB,vUv),uK); }`;
 export const outFrag = `precision highp float; in vec2 vUv; out vec4 o; uniform sampler2D uA; uniform float uExp;
 float h(vec2 p){ vec3 q=fract(vec3(p.xyx)*.1031); q+=dot(q,q.yzx+33.33); return fract((q.x+q.y)*q.z); }
-void main(){ vec3 c=texture(uA,vUv).rgb*uExp;
+void main(){ vec3 c=texture(uA,vUv).rgb; c*=c*uExp/.8;
   vec3 x=max(c-.80,0.); c=min(c,.80)+.20*(1.-exp(-x/.20));   // 明るい所だけ、やさしく丸める
   c=mix(c*12.92,1.055*pow(max(c,vec3(1e-5)),vec3(1./2.4))-.055,step(.0031308,c));
   o=vec4(c+(h(gl_FragCoord.xy)-.5)/255.,1.); }`;

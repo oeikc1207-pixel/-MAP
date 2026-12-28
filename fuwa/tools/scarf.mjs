@@ -43,7 +43,7 @@ function makeRing({ y0, tilt, phase, a, b, push, seed, under, bump = 0 }) {
   for (let i = 0; i < N; i++) {
     const th = TAU * i / N;
     const dt = Math.atan2(Math.sin(th + 0.27), Math.cos(th + 0.27)), gb = Math.exp(-dt * dt / 0.06);
-    const y = y0 + tilt * Math.cos(th - phase) + 0.006 * Math.sin(th * 3 + seed) - bump * 0.9 * gb;
+    const y = y0 + tilt * Math.cos(th - phase) + 0.006 * Math.sin(th * 3 + seed) - bump * 0.4 * gb;
     const us = [-0.8, -0.4, 0, 0.4, 0.8], rs = us.map(u => Math.max(surfR(th, y + u * b), under ? under.outer(th, y + u * b) : 0));
     // 接触面の傾き（最小二乗）と、食い込まない最小の半径
     let sl = 0; us.forEach((u, k) => { sl += u * b * rs[k]; }); sl /= us.reduce((s, u) => s + (u * b) ** 2, 0);
@@ -111,15 +111,15 @@ function makeTail(ringB, ringA, { a, b0, b1, y0, y1, x0, x1 }) {
 }
 
 export function buildScarf(rand) {
-  const ringA = makeRing({ y0: 1.168, tilt: 0.026, phase: 2.55, a: 0.037, b: 0.079, push: -0.036, seed: 1.7, bump: 0.044 });
-  const ringB = makeRing({ y0: 1.04, tilt: 0.03, phase: 3.6, a: 0.04, b: 0.084, push: -0.022, seed: 5.2, under: { outer: (t, y) => ringA.outer(t, y) - 0.045 } });
-  const tail = makeTail(ringB, ringA, { a: 0.026, b0: 0.078, b1: 0.09, y0: 1.17, y1: 0.545, x0: -0.135, x1: -0.2 });
+  const ringA = makeRing({ y0: 1.203, tilt: 0.014, phase: 2.55, a: 0.035, b: 0.043, push: -0.038, seed: 1.7, bump: 0.034 });
+  const ringB = makeRing({ y0: 1.132, tilt: 0.016, phase: 3.6, a: 0.037, b: 0.046, push: -0.044, seed: 5.2, under: { outer: (t, y) => ringA.outer(t, y) - 0.045 } });
+  const tail = makeTail(ringB, ringA, { a: 0.026, b0: 0.062, b1: 0.076, y0: 1.2, y1: 0.63, x0: -0.125, x1: -0.18 });
   const parts = [ringA, ringB, tail];
 
   // 下地のチューブ
   const V = [], I = [], K = [];
   for (const p of parts) {
-    const nu = 28, ns = p.loop ? 190 : 60, base = V.length, un = p.loop ? ns : ns + 1;
+    const nu = 18, ns = p.loop ? 110 : 40, base = V.length, un = p.loop ? ns : ns + 1;
     for (let i = 0; i < un; i++) for (let j = 0; j < nu; j++) { V.push(p.pos(p.t(i / ns), j / nu)); K.push(p.kind); }
     const id = (i, j) => base + (p.loop ? i % ns : i) * nu + (j % nu);
     const c0 = p.pos(p.t(0.3), 0.5), dS = sub(p.pos(p.t(0.301), 0.5), c0), dU = sub(p.pos(p.t(0.3), 0.51), c0), cc = p.loop ? [0, c0[1], 0] : add(c0, [0, 0, -1]);

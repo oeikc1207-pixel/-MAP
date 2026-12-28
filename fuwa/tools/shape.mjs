@@ -58,10 +58,10 @@ function capsule(px, py, pz, a, b, r0, r1) {
 }
 
 // ---- 腕の中心線（左右対称なので |x| で計算）。胴にぴったり沿わせた「基本の姿勢」で書く
-export const ARM = [[0.3, 0.95, -0.005], [0.468, 0.8, 0.0], [0.612, 0.62, 0.02], [0.684, 0.46, 0.05], [0.7, 0.365, 0.065]];
+export const ARM = [[0.3, 1.04, -0.005], [0.472, 0.89, 0.0], [0.612, 0.71, 0.02], [0.676, 0.55, 0.05], [0.692, 0.455, 0.065]];
 // 形を作るときだけ、肩を中心に腕を LIFT だけ開く。そうしないと、そでと胴がくっついた布になって、腕を上げた時に裂ける。
 // できた形は、骨と同じ計算で閉じて「基本の姿勢」に戻す（poseBack）
-export const LIFT = 0.36, SHOULDER = [0.34, 0.94];
+export const LIFT = 0.36, SHOULDER = [0.34, 1.03];
 let lift = 0; export const setLift = a => { lift = a; };
 const rot = (x, y, a) => { const c = Math.cos(a), s = Math.sin(a), u = x - SHOULDER[0], v = y - SHOULDER[1]; return [SHOULDER[0] + u * c - v * s, SHOULDER[1] + u * s + v * c]; };
 const toRest = (ax, y) => (lift ? rot(ax, y, -lift) : [ax, y]);
@@ -85,7 +85,7 @@ export function armParam(x, y, z) { // [腕の中心線までの距離, 肩か�
 
 // ---- 体（クリーム色の毛の部分。頭・胴・腕・足がひとつながり）
 export function headBase(x, y, z) { // 顔のくぼみを付ける前の頭
-  return ellipsoid(x, y - 1.475, z - 0.0, 0.507, 0.49, 0.487, 2.2);
+  return ellipsoid(x, y - 1.475, z, 0.507, 0.49, z > 0 ? 0.487 : 0.508, 2.2 + 0.33 * sstep(0.05, 0.35, -z)); // 後頭部は、背中へまっすぐつながるように少し張らせる
 }
 export function body(x, y, z) {
   let head = headBase(x, y, z);
@@ -94,32 +94,32 @@ export function body(x, y, z) {
     head += 0.03 * (1 - sstep(0.78, 1.06, q)) * sstep(0, 0.15, z);   // 顔のくぼみ
     head -= 0.013 * G(q - 1.13, 0.11) * sstep(0.05, 0.25, z);        // フードのふち
   }
-  const torso = ellipsoid(x, y - 0.7, z - 0.01, 0.415, 0.5, 0.405, 2.1);
-  const neck = ellipsoid(x, y - 1.23, z + 0.085, 0.49, 0.3, 0.412, 2.15);
+  const torso = ellipsoid(x, y - 0.74, z - 0.01, 0.415, 0.5, 0.405, 2.1);
+  const neck = ellipsoid(x, y - 1.29, z + 0.085, 0.49, 0.23, 0.4, 2.15);
   let d = smin(smin(head, neck, 0.1), torso, 0.14);
   const ax = Math.abs(x);
   // 腕とミトン
   const [ad, as] = armParam(x, y, z);
   d = smin(d, ad - 0.086, 0.07);
   // 手: 少し内向きの、ふっくらしたミトン
-  const [rx, ry] = toRest(ax, y), hx = rx - 0.706, hy = ry - 0.342, hz = z - 0.068;
+  const [rx, ry] = toRest(ax, y), hx = rx - 0.7, hy = ry - 0.432, hz = z - 0.068;
   const c = Math.cos(0.08), s = Math.sin(0.08);
   const palm = ellipsoid(hx * c + hy * s, -hx * s + hy * c, hz, 0.1, 0.137, 0.112, 2.15);
-  const thumb = capsule(rx, ry, z, [0.668, 0.402, 0.14], [0.626, 0.33, 0.2], 0.045, 0.045);
+  const thumb = capsule(rx, ry, z, [0.662, 0.492, 0.14], [0.62, 0.42, 0.2], 0.045, 0.045);
   d = smin(d, smin(palm, thumb, 0.045), 0.05);
   // 足: 小さく2つ。底は平ら
   const leg = capsule(ax, y, z, [0.205, 0.42, 0], [0.213, 0.12, 0.005], 0.096, 0.093);
-  const foot = ellipsoid(ax - 0.217, y - 0.072, z - 0.06, 0.12, 0.105, 0.178, 2.7);
+  const foot = ellipsoid(ax - 0.217, y - 0.072, z - 0.03, 0.12, 0.105, 0.205, 2.7);
   let l = smin(leg, foot, 0.09);
   l = smax(l, 0.002 - y, 0.014);   // 足の裏は平ら
   return smin(d, l, 0.05);
 }
 
 // ---- コート
-const cW = curve([[0.1, 0.65], [0.22, 0.622], [0.4, 0.572], [0.6, 0.512], [0.8, 0.45], [0.95, 0.418], [1.05, 0.4], [1.2, 0.37]]);
-const cF = curve([[0.1, 0.605], [0.22, 0.59], [0.4, 0.563], [0.6, 0.522], [0.8, 0.468], [0.95, 0.43], [1.05, 0.4], [1.2, 0.37]]);
-const cB = curve([[0.1, 0.605], [0.22, 0.588], [0.4, 0.555], [0.6, 0.51], [0.8, 0.462], [0.95, 0.42], [1.05, 0.4], [1.2, 0.37]]);
-export const COAT = { hem: 0.198, top: 1.13, edgeX: 0.098, buttonX: 0.036, thick: 0.04 };
+const cW = curve([[0.1, 0.65], [0.22, 0.622], [0.4, 0.578], [0.6, 0.525], [0.8, 0.479], [0.95, 0.454], [1.08, 0.437], [1.25, 0.41]]);
+const cF = curve([[0.1, 0.605], [0.22, 0.59], [0.4, 0.567], [0.6, 0.534], [0.8, 0.498], [0.95, 0.47], [1.08, 0.45], [1.25, 0.42]]);
+const cB = curve([[0.1, 0.545], [0.22, 0.53], [0.4, 0.515], [0.6, 0.505], [0.8, 0.492], [0.95, 0.484], [1.08, 0.482], [1.25, 0.475]]);
+export const COAT = { hem: 0.198, top: 1.2, belt: 0.79, buttons: [0.87, 0.67, 0.47], edgeX: 0.098, buttonX: 0.036, thick: 0.04 };
 
 export function coatTorso(x, y, z) {
   const w = cW(y), dz = z > 0 ? cF(y) : cB(y);
@@ -146,12 +146,12 @@ export function coatOuter(x, y, z) { // 中身の詰まったコートの外側�
   // そで: ひじのしわと、折り返した袖口
   const [ax, ry] = toRest(Math.abs(x), y);
   let sr = mix(0.138, 0.121, sstep(0.05, WRIST, as));
-  sr += 0.0065 * Math.sin(as * 62 + 2.2 * Math.sin(z * 14)) * G(as - 0.3, 0.1) * sstep(0.12, -0.12, ax - 0.53 + (ry - 0.72) * 0.6);
+  sr += 0.0065 * Math.sin(as * 62 + 2.2 * Math.sin(z * 14)) * G(as - 0.3, 0.1) * sstep(0.12, -0.12, ax - 0.53 + (ry - 0.81) * 0.6);
   sr += 0.014 * sstep(WRIST - 0.098, WRIST - 0.088, as);
   sr -= 0.007 * G(as - (WRIST - 0.1), 0.007);
   let d = smin(t, ad - sr, mix(0.085, 0.008, sstep(0.16, 0.31, as)));   // わきから下は胴と離す
   // 肩の縫い目
-  d += 0.005 * G(as - 0.115, 0.008) * sstep(0.03, 0.0, ad - sr) * sstep(0.8, 0.88, y);
+  d += 0.005 * G(as - 0.115, 0.008) * sstep(0.03, 0.0, ad - sr) * sstep(0.88, 0.96, y);
   if (z > 0.1 && t < 0.12) {
     // 前の合わせ: 左が上に重なる段差
     const e = x - COAT.edgeX - 0.006 * Math.sin(y * 7);
@@ -169,10 +169,10 @@ export function coatOuter(x, y, z) { // 中身の詰まったコートの外側�
   }
   if (z < -0.1 && t < 0.12) {
     // 後ろ: 短いベルトと、下に開くひだ
-    const bl = box2(x, y - 0.715, 0.2, 0.034, 0.03);
+    const bl = box2(x, y - COAT.belt, 0.2, 0.034, 0.03);
     d -= 0.0105 * sstep(0.007, -0.007, bl);
     d += 0.005 * G(bl - 0.009, 0.007);
-    const pl = sstep(0.67, 0.6, y);
+    const pl = sstep(COAT.belt - 0.045, COAT.belt - 0.115, y);
     d += pl * (0.013 + 0.02 * sstep(0.6, 0.2, y)) * G(x, 0.013 + 0.012 * sstep(0.6, 0.2, y));
   }
   return d - 0.0035 * noise(x * 7, y * 7, z * 7);
@@ -220,13 +220,13 @@ export function boneWeights(x, y, z, part) {
   const w = new Map(), add = (b, v) => { if (v > 1e-3) w.set(b, (w.get(b) || 0) + v); };
   const L = x >= 0;
   if (part === 3) {
-    const a = sstep(1.08, 0.92, y), b = sstep(0.86, 0.7, y), c = sstep(1.16, 1.06, y);
+    const a = sstep(1.1, 0.96, y), b = sstep(0.9, 0.75, y), c = sstep(1.2, 1.1, y);
     add(BONE.chest, 1 - c); add(BONE.tail1, c * (1 - a)); add(BONE.tail2, a * (1 - b)); add(BONE.tail3, a * b);
   } else {
     let arm = 0, as = 0;
     if (part < 2) {
       const ap = armParam(x, y, z); as = ap[1];
-      const dArm = ap[0] - (part ? 0.128 : 0.086), dT = part ? coatTorso(x, y, z) : Math.min(ellipsoid(x, y - 0.7, z - 0.01, 0.415, 0.5, 0.405, 2.1), headBase(x, y, z));
+      const dArm = ap[0] - (part ? 0.128 : 0.086), dT = part ? coatTorso(x, y, z) : Math.min(ellipsoid(x, y - 0.74, z - 0.01, 0.415, 0.5, 0.405, 2.1), headBase(x, y, z));
       const k = mix(0.08, 0.006, sstep(0.18, 0.32, as)); // わきから下は、そでと胴をはっきり分ける
       arm = sstep(-k, k, dT - dArm) * sstep(0.02, 0.18, as);
     }
@@ -241,7 +241,7 @@ export function boneWeights(x, y, z, part) {
       const k = 0.7 * sstep(0.62, 0.24, y) * r, n = Math.hypot(x, z) + 1e-6, cx = x / n, cz = z / n;
       add(cz > 0 ? BONE.skirtF : BONE.skirtB, k * cz * cz); add(cx > 0 ? BONE.skirtL : BONE.skirtR, k * cx * cx); r -= k;
     }
-    const s1 = sstep(0.42, 0.68, y), s2 = sstep(0.68, 0.94, y), s3 = part === 1 ? 0 : sstep(1.02, 1.24, y) * (part === 2 ? 0.75 : 1);
+    const s1 = sstep(0.42, 0.68, y), s2 = sstep(0.7, 1.0, y), s3 = part === 1 ? 0 : sstep(1.08, 1.28, y) * (part === 2 ? 0.75 : 1);
     add(BONE.hips, r * (1 - s1)); add(BONE.spine, r * s1 * (1 - s2)); add(BONE.chest, r * s1 * s2 * (1 - s3)); add(BONE.head, r * s1 * s2 * s3);
   }
   const top = [...w].sort((a, b) => b[1] - a[1]).slice(0, 4);

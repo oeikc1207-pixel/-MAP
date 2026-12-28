@@ -45,7 +45,7 @@ function polygonize(f, lo, hi, h) {
 const only = process.argv.includes('--fast') ? 1.6 : 1;
 S.setLift(S.LIFT); // 腕を開いた姿勢で形を作る
 const mb = polygonize(body, [-1.06, -0.06, -0.62], [1.06, 2.06, 0.62], 0.0175 * only); log('体', mb.V.length, '頂点');
-const mc = polygonize(coat, [-1.04, 0.12, -0.72], [1.04, 1.2, 0.74], 0.0152 * only); log('コート', mc.V.length, '頂点');
+const mc = polygonize(coat, [-1.04, 0.12, -0.72], [1.04, 1.26, 0.74], 0.0138 * only); log('コート', mc.V.length, '頂点');
 // 体が本当に「ひとつながり」か（連結成分の数）を確かめる
 { const p = mb.V.map((_, i) => i), r = i => { while (p[i] !== i) i = p[i] = p[p[i]]; return i; }; for (let i = 0; i < mb.I.length; i += 3) { p[r(mb.I[i])] = r(mb.I[i + 1]); p[r(mb.I[i + 1])] = r(mb.I[i + 2]); } const k = new Set(mb.V.map((_, i) => r(i))).size; log('体のかたまりの数 =', k); if (k !== 1) throw new Error('体がひとつながりになっていない'); }
 // 影を落とすためだけの、粗い体
@@ -92,6 +92,8 @@ function occl(p, n, off = 0.02, count = 96) {
   return [vis / count, norm([bx, by, bz])];
 }
 
+const BUTTONS = [...COAT.buttons.map(y => [COAT.buttonX, y, 1, 0.031]), [0.155, COAT.belt, -1, 0.021], [-0.155, COAT.belt, -1, 0.021]]; // x, y, 前後, 半径
+
 // ---- コートの縫い目・段差のそば（毛を短くする）
 function seam(x, y, z) {
   const [ad, as] = armParam(x, y, z); let s = 0; const G = (d, w) => Math.exp(-d * d / (w * w));
@@ -101,7 +103,7 @@ function seam(x, y, z) {
     const px = Math.abs(x) - 0.318, py = y - 0.452 - 0.12 * px, bx = (a, b, hx, hy, r) => Math.hypot(Math.max(Math.abs(a) - hx + r, 0), Math.max(Math.abs(b) - hy + r, 0)) + Math.min(Math.max(Math.abs(a) - hx + r, Math.abs(b) - hy + r), 0) - r;
     s = Math.max(s, G(bx(px, py, 0.098, 0.088, 0.032) - 0.007, 0.011), G(bx(px, py - 0.073, 0.106, 0.031, 0.02) - 0.006, 0.011));
   }
-  if (z < -0.1 && ad > 0.2) { const b = Math.max(Math.abs(x) - 0.2, Math.abs(y - 0.715) - 0.034); s = Math.max(s, G(b - 0.007, 0.011)); if (y < 0.68) s = Math.max(s, G(x, 0.016)); }
+  if (z < -0.1 && ad > 0.2) { const b = Math.max(Math.abs(x) - 0.2, Math.abs(y - COAT.belt) - 0.034); s = Math.max(s, G(b - 0.007, 0.011)); if (y < COAT.belt - 0.035) s = Math.max(s, G(x, 0.016)); }
   return s;
 }
 
@@ -113,7 +115,7 @@ function flowDir(p, n, part) {
     const w = Math.max(sstep(0.3, 0.85, n[1]), sstep(1.66, 1.8, y) * sstep(-0.12, 0.2, z)); // 顔のふち→頭のてっぺん→後ろへ、ひと続きに流す f = [x * 0.5 * w, mix(-1, 0, w), -w * 1.2];
     if (z > 0) { const q = faceQ(x, y), a = sstep(1.5, 1.05, q), r = norm([(x - FACE.cx) / FACE.ax ** 2, (y - FACE.cy) / FACE.ay ** 2, -0.8]); const io = 1.2; f = f.map((v, i) => mix(v, r[i] * io, a)); }
   }
-  if (part === 0 && y < 0.6 && Math.abs(x) > 0.5) f = [Math.sign(x) * 0.15, -1, 0.15];
+  if (part === 0 && y < 0.85 && Math.abs(x) > 0.5) f = [Math.sign(x) * 0.15, -1, 0.15];
   if (part === 0 && y < 0.3) f = [0, -0.7, 0.35];
   let stand = 1; if (part === 0 && z > 0 && y > 1.1) stand = mix(0.75, 1, sstep(0.97, 1.15, faceQ(x, y))); // 顔のふちでは毛を立たせる
   const c1 = curl(p, 3.1, 0), c2 = curl(p, 9, 5), a = part === 1 ? 0.6 : 0.3; f = norm(f).map((v, i) => v + c1[i] * a + c2[i] * a * 0.6);
@@ -132,7 +134,7 @@ const bodyBase = addMesh(mb.V, mb.N, 0, (p, n, i, q, qn) => {
   if (covered[i]) den = 0;
   if (z > 0.05 && y > 1) { const q = faceQ(x, y); if (q < 0.955) den = 0; else den = mix(2.6, 1, sstep(1.0, 1.12, q)); len *= mix(0.55, 1, sstep(0.97, 1.25, q)); }
   if (y > 1.0 && y < 1.32 && dist(...q.map((v, a) => v + qn[a] * 0.012)) < 0.004) den = 0;
-  if (y < 0.65 && Math.abs(x) > 0.5) len = 0.026;
+  if (y < 0.85 && Math.abs(x) > 0.5) len = 0.026;
   if (y < 0.33) { len = 0.022 * mix(0.35, 1, sstep(0.0, 0.07, y)) * (Math.abs(x) < 0.12 ? 0.6 : 1); if (y < 0.006) den = 0; }
   len *= 1 + 0.12 * noise(x * 6, y * 6, z * 6);
   return { len, den, ao: z > 0.05 && y > 1.1 ? 0.8 * sstep(1.2, 1.06, faceQ(x, y)) : y < 0.3 ? mix(0.6, 0.12, sstep(0.07, 0.19, y)) * sstep(-0.01, 0.05, y) : 0, dark: y < 0.3 ? mix(0.35, 1, sstep(0.0, 0.045, y)) : 1 };
@@ -140,7 +142,7 @@ const bodyBase = addMesh(mb.V, mb.N, 0, (p, n, i, q, qn) => {
 const inner = mc.V.map(p => coatOuter(...p) < -COAT.thick * 0.55);
 const coatBase = addMesh(mc.V, mc.N, 1, (p, n, i, q, qn) => {
   const [x, y, z] = p; let btn = 1, den = inner[i] ? 0 : 1, len = 0.0245 * (1 + 0.15 * noise(x * 8, y * 8, z * 8)) * (1 - 0.62 * seam(x, y, z));
-  for (const [bx, by, bs, br] of [[COAT.buttonX, 0.8, 1, 0.031], [COAT.buttonX, 0.62, 1, 0.031], [COAT.buttonX, 0.44, 1, 0.031], [0.155, 0.715, -1, 0.021], [-0.155, 0.715, -1, 0.021]]) if (z * bs > 0) { const d = Math.hypot(x - bx, y - by); if (d < br * 1.02) den = 0; len *= mix(0.45, 1, sstep(br, br * 1.9, d)); btn = Math.min(btn, mix(0.3, 1, sstep(br * 0.95, br * 1.45, d))); }
+  for (const [bx, by, bs, br] of BUTTONS) if (z * bs > 0) { const d = Math.hypot(x - bx, y - by); if (d < br * 1.02) den = 0; len *= mix(0.45, 1, sstep(br, br * 1.9, d)); btn = Math.min(btn, mix(0.3, 1, sstep(br * 0.95, br * 1.45, d))); }
   if (y > 0.88 && dist(...q.map((v, a) => v + qn[a] * 0.014)) < 0.002) den = 0;
   len *= mix(0.55, 1, sstep(COAT.hem, COAT.hem + 0.06, y));
   return { len, den, dark: btn, ao: 0.3 };
@@ -209,7 +211,7 @@ const face = fV.map(([x, y]) => { const e = 0.004, z = faceZ(x, y), n = norm([-(
 const surf = (x, y) => ({ z: faceZ(x, y), n: norm([-(faceZ(x + 0.01, y) - faceZ(x - 0.01, y)) / 0.02, -(faceZ(x, y + 0.01) - faceZ(x, y - 0.01)) / 0.02, 1]) });
 const meta = { eyes: [1, -1].map(s => ({ x: s * EYE.x, y: EYE.y, ...surf(s * EYE.x, EYE.y) })), mouth: Array.from({ length: 25 }, (_, i) => { const u = i / 12 - 1, x = u * MOUTH.w, y = MOUTH.y + MOUTH.sag * (u * u - 0.55); return [x, y, surf(x, y).z]; }) };
 // ボタン: コートの表面に置く
-meta.buttons = [[COAT.buttonX, 0.8, 1], [COAT.buttonX, 0.62, 1], [COAT.buttonX, 0.44, 1], [0.155, 0.715, -1], [-0.155, 0.715, -1]].map(([x, y, s]) => { let z = 0.8; for (let i = 0; i < 100; i++) { const d = coatOuter(x, y, s * z); if (d < 5e-4) break; z -= d * 0.8; } const n = grad(coatOuter, x, y, s * z, 0.02).slice(0, 3); return { p: [x, y, s * z], n, r: s > 0 ? 0.031 : 0.021, ...boneWeights(x, y, s * z, 1), ao: occl([x, y, s * z], n)[0] }; });
+meta.buttons = BUTTONS.map(([x, y, s]) => { let z = 0.8; for (let i = 0; i < 100; i++) { const d = coatOuter(x, y, s * z); if (d < 5e-4) break; z -= d * 0.8; } const n = grad(coatOuter, x, y, s * z, 0.02).slice(0, 3); return { p: [x, y, s * z], n, r: s > 0 ? 0.031 : 0.021, ...boneWeights(x, y, s * z, 1), ao: occl([x, y, s * z], n)[0] }; });
 meta.bones = BONES;
 
 // ---- 床の影（遮蔽）

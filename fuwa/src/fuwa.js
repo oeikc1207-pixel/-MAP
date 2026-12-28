@@ -15,7 +15,7 @@ export function createFuwa(bytes, meta, U, lite = false) {
   Object.assign(U, { uBones: { value: rig.mats } });
   const tex = new THREE.DataTexture(furTexture(), 512, 512); tex.wrapS = tex.wrapT = THREE.RepeatWrapping; tex.minFilter = THREE.LinearMipmapLinearFilter; tex.magFilter = THREE.LinearFilter; tex.generateMipmaps = true; tex.anisotropy = 4; tex.needsUpdate = true;
   const V3 = a => ({ value: new THREE.Vector3(...a) }), F = v => ({ value: v });
-  const mat = (vs, fs, u = {}, o = {}) => new THREE.RawShaderMaterial({ glslVersion: THREE.GLSL3, vertexShader: vs, fragmentShader: fs, uniforms: { ...U, uTex: { value: tex }, ...u }, ...o, defines: { TAPS: lite ? 4 : 7, ...o.defines } });
+  const mat = (vs, fs, u = {}, o = {}) => new THREE.RawShaderMaterial({ glslVersion: THREE.GLSL3, vertexShader: vs, fragmentShader: fs, uniforms: { ...U, uTex: { value: tex }, ...u }, ...o, defines: { TAPS: lite ? 4 : 7, ...(lite && { LITE: 1 }), ...o.defines } });
   const smat = (vs, u = {}, o = {}) => mat(vs, S.depthFrag, u, { defines: { SHADOW: 1 }, side: THREE.DoubleSide, ...o });
   const put = (parent, geo, m) => { const x = new THREE.Mesh(geo, m); x.frustumCulled = false; parent.add(x); return x; };
   const attr = (a, n, norm) => new THREE.BufferAttribute(a, n, norm);
@@ -46,14 +46,14 @@ export function createFuwa(bytes, meta, U, lite = false) {
   // 目・口・ボタン（1つの骨に固定される小物）
   const rigid = (geo, b, w) => { const n = geo.attributes.position.count, B = new Uint8Array(n * 4), W = new Uint8Array(n * 4); for (let i = 0; i < n; i++) { B.set(b, i * 4); W.set(w, i * 4); } geo.setAttribute('bi', attr(B, 4)); geo.setAttribute('bw', attr(W, 4, true)); return geo; };
   const camR = V3([1, 0, 0]), camU = V3([0, 1, 0]), head = [[BONE.head, 0, 0, 0], [255, 0, 0, 0]], Zp = new THREE.Vector3(0, 0, 1);
-  for (const e of meta.eyes) { const m = put(group, rigid(new THREE.SphereGeometry(1, 48, 32), ...head), mat(S.propVert, S.eyeFrag, { uCamR: camR, uCamU: camU })); const n = new THREE.Vector3(...e.n); m.position.set(e.x, e.y, e.z).addScaledVector(n, 0.002); m.quaternion.setFromUnitVectors(Zp, n); m.scale.set(EYE.r / Math.max(0.7, n.z), EYE.r, EYE.r * 0.52); }
+  for (const e of meta.eyes) { const m = put(group, rigid(new THREE.SphereGeometry(1, lite ? 28 : 48, lite ? 18 : 32), ...head), mat(S.propVert, S.eyeFrag, { uCamR: camR, uCamU: camU })); const n = new THREE.Vector3(...e.n); m.position.set(e.x, e.y, e.z).addScaledVector(n, 0.002); m.quaternion.setFromUnitVectors(Zp, n); m.scale.set(EYE.r / Math.max(0.7, n.z), EYE.r, EYE.r * 0.52); }
   { const c = new THREE.CatmullRomCurve3(meta.mouth.map(p => new THREE.Vector3(...p))), mm = mat(S.propVert, S.mouthFrag); put(group, rigid(taper(new THREE.TubeGeometry(c, 48, MOUTH.r, 10), c, 48, 10), ...head), mm); for (const e of [0, 1]) { const s = put(group, rigid(new THREE.SphereGeometry(MOUTH.r * 0.74, 14, 10), ...head), mm); s.position.copy(c.getPoint(e)); } }
-  { const pr = [[0, 0.16], [0.5, 0.17], [0.62, 0.2], [0.7, 0.33], [0.82, 0.37], [0.94, 0.3], [1, 0.12], [0.97, -0.1], [0.9, -0.2]].map(p => new THREE.Vector2(...p)), geo = new THREE.LatheGeometry(new THREE.SplineCurve(pr).getPoints(28), 48).rotateX(Math.PI / 2);
+  { const pr = [[0, 0.16], [0.5, 0.17], [0.62, 0.2], [0.7, 0.33], [0.82, 0.37], [0.94, 0.3], [1, 0.12], [0.97, -0.1], [0.9, -0.2]].map(p => new THREE.Vector2(...p)), geo = new THREE.LatheGeometry(new THREE.SplineCurve(pr).getPoints(lite ? 14 : 28), lite ? 28 : 48).rotateX(Math.PI / 2);
     geo.computeVertexNormals();
     for (const b of meta.buttons) { const G2 = rigid(geo.clone(), b.b, b.w), n = new THREE.Vector3(...b.n), m = put(group, G2, mat(S.propVert, S.buttonFrag, { uAlb: V3([0.52, 0.30, 0.155]) }, { side: THREE.DoubleSide })), s = put(shadow, G2, smat(S.propVert)); m.position.set(...b.p).addScaledVector(n, 0.0125); m.quaternion.setFromUnitVectors(Zp, n); m.scale.setScalar(b.r); s.position.copy(m.position); s.quaternion.copy(m.quaternion); s.scale.copy(m.scale); } }
 
   // ---- 毛
-  const st = buildStrands(g), dt = new THREE.DataTexture(st.tex, TEX_W, st.rows, THREE.RGBAFormat, THREE.FloatType); dt.needsUpdate = true;
+  const st = buildStrands(g, lite ? 60000 : Infinity), dt = new THREE.DataTexture(st.tex, TEX_W, st.rows, THREE.RGBAFormat, THREE.FloatType); dt.needsUpdate = true;
   const ids = new Float32Array(st.n), idA = new THREE.InstancedBufferAttribute(ids, 1).setUsage(THREE.DynamicDrawUsage), sids = Float32Array.from({ length: st.n }, (_, i) => i);
   const strip = seg => { const p = [], ix = []; for (let i = 0; i < seg; i++) { const t = i / seg; p.push(-1, t, 0, 1, t, 0); } p.push(0, 1, 0); for (let i = 0; i < seg - 1; i++) { const a = i * 2; ix.push(a, a + 1, a + 2, a + 1, a + 3, a + 2); } const e = (seg - 1) * 2; ix.push(e, e + 1, e + 2); return [new THREE.Float32BufferAttribute(p, 3), ix]; };
   const furGeo = (seg, a) => { const G = new THREE.InstancedBufferGeometry(), [p, ix] = strip(seg); G.setAttribute('position', p); G.setIndex(ix); G.setAttribute('aId', a); return G; };
@@ -76,7 +76,7 @@ export function createFuwa(bytes, meta, U, lite = false) {
       idA.clearUpdateRanges(); idA.addUpdateRange(0, k); idA.needsUpdate = true; fur.geometry.instanceCount = k;
       stats.chosen = chosen; stats.drawn = k;
       // 本数を減らした分だけ太くして、見た目の密度を保つ
-      fu.uWidth.value = Math.pow(st.n / chosen, 0.62); const ns = Math.min(chosen, lite ? 14000 : 42000); furS.geometry.instanceCount = ns; furS.material.uniforms.uWidth.value = 1.7 * Math.pow(st.n / ns, 0.3);
+      fu.uWidth.value = Math.pow(st.n / chosen, 0.62); const ns = Math.min(chosen, lite ? 10000 : 42000); furS.geometry.instanceCount = ns; furS.material.uniforms.uWidth.value = 1.7 * Math.pow(st.n / ns, 0.3);
       camR.value.setFromMatrixColumn(camera.matrixWorld, 0); camU.value.setFromMatrixColumn(camera.matrixWorld, 1);
     },
   };

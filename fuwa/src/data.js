@@ -22,8 +22,8 @@ export const FUR = [
   { col: [0.915, 0.828, 0.695], width: 0.0007, lean: 0.9, spread: 3.2, clump: 0.0, lenVar: 1.0 },
 ];
 
-export function buildStrands(g) {
-  const n = g.sTri.length, rows = Math.ceil(n * STRIDE / TEX_W), T = new Float32Array(rows * TEX_W * 4), r = rng(7);
+export function buildStrands(g, max = Infinity) {
+  const n = Math.min(max, g.sTri.length), rows = Math.ceil(n * STRIDE / TEX_W), T = new Float32Array(rows * TEX_W * 4), r = rng(7);
   const cull = new Float32Array(n * 6), bone = new Uint8Array(n);
   const gauss = () => (r() + r() + r() + r() - 2) * 1.0;
   for (let i = 0; i < n; i++) {
