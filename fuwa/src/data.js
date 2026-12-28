@@ -17,9 +17,9 @@ export const TEX_W = 1792, STRIDE = 7; // 1本につき7マス
 
 // 毛の見た目の設定。0 体, 1 コート, 2 マフラー
 export const FUR = [
-  { col: [0.792, 0.705, 0.598], width: 0.00066, lean: 1.25, spread: 0.55, clump: 0.42, lenVar: 0.4 },
-  { col: [0.80, 0.756, 0.705], width: 0.00045, lean: 1.5, spread: 3.2, clump: 0, lenVar: 0.8 },
-  { col: [0.868, 0.795, 0.705], width: 0.0005, lean: 0.9, spread: 3.2, clump: 0.0, lenVar: 1.0 },
+  { col: [0.80, 0.708, 0.606], width: 0.00066, lean: 1.25, spread: 0.6, clump: 0.5, lenVar: 0.45 },
+  { col: [0.80, 0.75, 0.688], width: 0.00045, lean: 1.5, spread: 3.2, clump: 0, lenVar: 0.8 },
+  { col: [0.96, 0.858, 0.768], width: 0.00048, lean: 0.9, spread: 3.2, clump: 0.0, lenVar: 1.0 },
 ];
 
 export function buildStrands(g, max = Infinity) {
@@ -37,8 +37,11 @@ export function buildStrands(g, max = Infinity) {
     const guard = cover * (r() < 0.04 ? 1.18 : 1), len = (g.len[a] * w + g.len[b] * u + g.len[c] * v) * (1 - F.lenVar * r()) * guard * 1.12;
     const lean = Math.max(0.12, F.lean * (0.15 + 0.85 * fl) * (1 + 0.55 * gauss())), m = len / Math.hypot(1, lean), m1 = len * 0.52 / Math.hypot(1, lean * 0.35), cs = F.clump * (0.55 + 0.9 * r()), cq = k => g.sClump[i * 3 + k] / 127 * 0.08 * cs;
     if (G === 2) { const o = 0.0095; px += nx * o; py += ny * o; pz += nz * o; }
-    const seed = r(), o = i * STRIDE * 4, br = 1 + 0.03 * gauss(), hue = 0.018 * gauss() + (G === 0 && py < 0.35 ? 0.045 : 0); // 足は少し赤みのある色
-    const ao = g.ao[a] * w + g.ao[b] * u + g.ao[c] * v, k = u > v ? (u > w ? b : a) : (v > w ? c : a);
+    const seed = r(), o = i * STRIDE * 4, br0 = 1 + 0.03 * gauss(), hue = 0.018 * gauss() + (G === 0 && py < 0.35 ? 0.045 : 0); // 足は少し赤みのある色
+    // 毛の束: 束ごとに明るさを変え、束と束の間は暗く沈ませる
+    let tuft = 1, valley = 1; if (G === 0) { const c0 = g.sClump[i * 3] / 127 * 0.08, c1 = g.sClump[i * 3 + 1] / 127 * 0.08, c2 = g.sClump[i * 3 + 2] / 127 * 0.08, X = Math.round((px + c0) * 90), Y = Math.round((py + c1) * 90), Z = Math.round((pz + c2) * 90), h = Math.sin(X * 12.99 + Y * 78.23 + Z * 37.72) * 43758.55; tuft = 0.975 + 0.05 * (h - Math.floor(h)); const q = Math.min(1, Math.hypot(c0, c1, c2) / 0.024); valley = 1 - 0.24 * q * q; }
+    const ao = valley * (g.ao[a] * w + g.ao[b] * u + g.ao[c] * v), k = u > v ? (u > w ? b : a) : (v > w ? c : a);
+    const br = br0 * tuft;
     T.set([px, py, pz, seed, nx, ny, nz, len,
       (nx + fx * lean) * m + cq(0), (ny + fy * lean) * m + cq(1), (nz + fz * lean) * m + cq(2), F.width * (0.72 + 0.56 * r()),
       (nx + fx * lean * 0.35) * m1, (ny + fy * lean * 0.35) * m1, (nz + fz * lean * 0.35) * m1, ao,

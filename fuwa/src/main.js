@@ -48,7 +48,7 @@ const controls = new OrbitControls(camera, canvas); controls.enableDamping = tru
 let still = 0, moved = true; const MAXN = mobile ? 10 : 48; function dirty() { still = 0; moved = true; }
 let lastMove = -1e9; controls.addEventListener('change', () => { dirty(); lastMove = performance.now(); });
 
-const VIEWS = { front: [0, 0.07, 1, 1.0], side: [-Math.PI / 2, 0.05, 1, 1.0], back: [Math.PI, 0.07, 1, 1.0], q: [-0.62, 0.12, 1, 1.0], face: [0, 0.02, 0.46, 1.5], chest: [0.12, 0.05, 0.4, 0.98] };
+const VIEWS = { left: [Math.PI / 2, 0.05, 1, 1.0], front: [0, 0.07, 1, 1.0], side: [-Math.PI / 2, 0.05, 1, 1.0], back: [Math.PI, 0.07, 1, 1.0], q: [-0.62, 0.12, 1, 1.0], face: [0, 0.02, 0.46, 1.5], chest: [0.12, 0.05, 0.4, 0.98] };
 function setView(n) { const [yaw, pitch, z, ty] = VIEWS[n]; target.set(0, ty, 0); controls.target.copy(target); const d = base * z; camera.position.set(Math.sin(yaw) * Math.cos(pitch) * d, ty + Math.sin(pitch) * d, Math.cos(yaw) * Math.cos(pitch) * d); controls.update(); dirty(); lastMove = -1e9; }
 
 // ---- 本数: 画面に映る大きさで 3万〜11万本（スマホは3.6万本まで）

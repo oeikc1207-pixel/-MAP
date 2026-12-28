@@ -103,7 +103,7 @@ function flowDir(p, n, part) {
   if (part === 0 && y < 0.85 && Math.abs(x) > 0.5) f = [Math.sign(x) * 0.15, -1, 0.15];
   if (part === 0 && y < 0.3) f = [0, -0.7, 0.35];
   let stand = 1; if (part === 0 && z > 0 && y > 1.1) stand = mix(0.75, 1, sstep(0.97, 1.15, faceQ(x, y))); // 顔のふちでは毛を立たせる
-  const c1 = curl(p, 3.1, 0), c2 = curl(p, 9, 5), a = part === 1 ? 0.6 : 0.3; f = norm(f).map((v, i) => v + c1[i] * a + c2[i] * a * 0.6);
+  const c1 = curl(p, 3.1, 0), c2 = curl(p, 9, 5), a = part === 1 ? 0.6 : 0.62; f = norm(f).map((v, i) => v + c1[i] * a + c2[i] * a * 0.6);
   const d = dot(f, n); return norm(f.map((v, i) => v - n[i] * d)).map(v => v * stand);
 }
 
@@ -134,7 +134,7 @@ const coatBase = addMesh(mc.V, mc.N, 1, (p, n, i, q, qn) => {
 const scN = sc.V.map(() => [0, 0, 0]);
 for (let i = 0; i < sc.I.length; i += 3) { const [a, b, c] = [sc.V[sc.I[i]], sc.V[sc.I[i + 1]], sc.V[sc.I[i + 2]]], u = b.map((v, k) => v - a[k]), w = c.map((v, k) => v - a[k]), n = [u[1] * w[2] - u[2] * w[1], u[2] * w[0] - u[0] * w[2], u[0] * w[1] - u[1] * w[0]]; for (let k = 0; k < 3; k++) for (let q = 0; q < 3; q++) scN[sc.I[i + k]][q] += n[q]; }
 scN.forEach((n, i) => { scN[i] = norm(n); });
-const scBase = addMesh(sc.V, scN, 2, (p, n, i) => { const back = sc.K[i] === 2 ? dot(n, norm([p[0], 0, p[2]])) < -0.3 : n[2] < -0.2; return { len: 0.019, den: back ? 0 : 1, ao: 0.4 }; }, i => sc.K[i]);
+const scBase = addMesh(sc.V, scN, 2, (p, n, i) => { const back = sc.K[i] === 2 ? dot(n, norm([p[0], 0, p[2]])) < -0.3 : n[2] < -0.2; return { len: 0.024, den: back ? 0 : 1, ao: 0.4 }; }, i => sc.K[i]);
 log('頂点の属性', P.length);
 
 const I = [], ranges = {};
@@ -179,12 +179,12 @@ function scatter(range, count) {
     rem = next.concat(rem.slice(lim)); r *= 0.86;
   }
   // 束（クランプ）: 先頭の少数を中心にして、近い毛を寄せる
-  const nc = Math.floor(count / 22), cell = Math.sqrt(A / nc) * 1.2, map = new Map(), kk = (a, b, c) => `${a},${b},${c}`;
+  const nc = Math.floor(count / 34), cell = Math.sqrt(A / nc) * 1.2, map = new Map(), kk = (a, b, c) => `${a},${b},${c}`;
   for (let i = 0; i < nc; i++) { const q = out[i], k = kk(...[0, 1, 2].map(a => Math.floor(cp[q * 3 + a] / cell))); map.has(k) ? map.get(k).push(q) : map.set(k, [q]); }
   const res = out.map(q => { let bd = 1e9, b = q; const c = [0, 1, 2].map(a => Math.floor(cp[q * 3 + a] / cell)); for (let a = -1; a <= 1; a++) for (let e = -1; e <= 1; e++) for (let g = -1; g <= 1; g++) for (const o of map.get(kk(c[0] + a, c[1] + e, c[2] + g)) || []) { const d = (cp[o * 3] - cp[q * 3]) ** 2 + (cp[o * 3 + 1] - cp[q * 3 + 1]) ** 2 + (cp[o * 3 + 2] - cp[q * 3 + 2]) ** 2; if (d < bd) { bd = d; b = o; } } return { t: ct[q], u: cb[q * 2], v: cb[q * 2 + 1], c: [0, 1, 2].map(a => cp[b * 3 + a] - cp[q * 3 + a]) }; });
   log('毛', count, '本 / 面積', A.toFixed(2)); return res;
 }
-const NB = 92000, NC = 9000, NS = 9000, total = NB + NC + NS;
+const NB = 88000, NC = 8000, NS = 14000, total = NB + NC + NS;
 const groups = [scatter(ranges.body, NB), scatter(ranges.coat, NC), scatter(ranges.scarf, NS)];
 const strands = []; { const at = [0, 0, 0]; for (let i = 0; i < total; i++) { let g = 0, best = -1; groups.forEach((G, k) => { const lag = (i + 1) * G.length / total - at[k]; if (lag > best && at[k] < G.length) { best = lag; g = k; } }); strands.push({ ...groups[g][at[g]++], g }); } }
 

@@ -1,6 +1,6 @@
 // 太い毛糸の幅広マフラー。首にひと回しして前で交差し、2本の端が垂れる。
 // 帯の面 → 編み目（V字の毛糸）の並び、の順に作る。
-import { clamp, mix, sstep, noise, body, coatOuter, COAT } from './shape.mjs';
+import { clamp, mix, sstep, noise, body, coatOuter, coatTop } from './shape.mjs';
 
 const TAU = Math.PI * 2;
 const norm = v => { const l = Math.hypot(...v) || 1; return v.map(c => c / l); };
@@ -8,7 +8,7 @@ const add = (a, b, s = 1) => a.map((c, i) => c + b[i] * s);
 const sub = (a, b) => a.map((c, i) => c - b[i]);
 const cross = (a, b) => [a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0]];
 const dot = (a, b) => a[0] * b[0] + a[1] * b[1] + a[2] * b[2];
-const solid = (x, y, z) => { let d = body(x, y, z); if (y < COAT.top) d = Math.min(d, coatOuter(x, y, z)); return d; };
+const solid = (x, y, z) => { let d = body(x, y, z); if (y < coatTop(z)) d = Math.min(d, coatOuter(x, y, z)); return d; };
 
 // 点を通るなめらかな曲線。pts: [位置, 値...]
 function spline(pts) {
@@ -29,8 +29,8 @@ function section(a, b) {
 
 // ---- 首に巻く帯。右前（垂れの下）から後ろを回って、左前から中央へ下がってくる
 function neckBand() {
-  const a = 0.037, b = 0.112, t0 = 0.26, t1 = TAU + 0.2, N = 260;
-  const Y = spline([[0.26, 1.105], [0.6, 1.135], [1.0, 1.165], [1.57, 1.2], [2.4, 1.235], [3.14, 1.25], [3.9, 1.235], [4.71, 1.185], [5.3, 1.135], [5.85, 1.075], [6.28, 1.035], [6.6, 1.01]]);
+  const a = 0.037, b = 0.13, t0 = 0.26, t1 = TAU + 0.2, N = 260;
+  const Y = spline([[0.26, 1.105], [0.6, 1.135], [1.0, 1.17], [1.57, 1.193], [2.4, 1.197], [3.14, 1.195], [3.9, 1.195], [4.71, 1.185], [5.3, 1.14], [5.85, 1.075], [6.28, 1.035], [6.6, 1.01]]);
   const surfR = (th, y) => { let r = 0.95; const s = Math.sin(th), c = Math.cos(th); for (let i = 0; i < 70; i++) { const d = solid(r * s, y, r * c); if (d < 0.0015) break; r -= Math.max(d * 0.8, 0.001); } return r; };
   let R = [], SL = [];
   for (let i = 0; i <= N; i++) {
@@ -40,11 +40,11 @@ function neckBand() {
   }
   R = blur(R, 6); SL = blur(SL, 9);
   const at = (A, s) => { const t = clamp(s, 0, 1) * N, i = Math.min(N - 1, Math.floor(t)); return mix(A[i], A[i + 1], t - i); };
-  const C = s => { const th = mix(t0, t1, s), r = at(R, s) + a * mix(0.5, -0.85, sstep(0.1, -0.7, Math.cos(th))) + 0.012 * Math.exp(-((th - 5.9) ** 2) / 0.12); return [Math.sin(th) * r, Y(clamp(th, t0, 6.6))[0], Math.cos(th) * r]; };
+  const C = s => { const th = mix(t0, t1, s), r = at(R, s) + a * mix(0.5, -0.8, sstep(0.35, -0.75, Math.cos(th))) + 0.012 * Math.exp(-((th - 5.9) ** 2) / 0.12); return [Math.sin(th) * r, Y(clamp(th, t0, 6.6))[0], Math.cos(th) * r]; };
   const frame = s => { const T = norm(sub(C(s + 0.004), C(s - 0.004))), th = mix(t0, t1, s), sl = at(SL, s), er = [Math.sin(th), 0, Math.cos(th)]; let n = norm([er[0], -sl, er[2]]); n = norm(add(n, T, -dot(n, T))); return { T, N: n, W: norm(cross(n, T)), c: C(s) }; };
   const sec = section(a, b);
   const pos = (s, u) => { const [n, h] = sec.at(u), f = frame(s), v = h / b, o = clamp(n / a, 0, 1), W = f.W[1] < 0 ? f.W.map(k => -k) : f.W, th = mix(t0, t1, s);
-    const fold = o * (0.010 * Math.sin(v * 2.6 + 1.5 * noise(Math.sin(th) * 1.4, Math.cos(th) * 1.4, 2) + 0.6) + 0.006 * noise(Math.sin(th) * 4, v, Math.cos(th) * 4)); return add(add(f.c, W, h), f.N, n + fold); };
+    const fold = o * (0.015 * Math.sin(v * 2.6 + 1.5 * noise(Math.sin(th) * 1.4, Math.cos(th) * 1.4, 2) + 0.6) + 0.011 * noise(Math.sin(th) * 4, v * 1.3, Math.cos(th) * 4)); return add(add(f.c, W, h), f.N, n + fold); };
   let len = 0; for (let i = 0; i < 200; i++) len += Math.hypot(...sub(C((i + 1) / 200), C(i / 200)));
   return { kind: 2, a, b, pos, frame, sec, len, end: false };
 }
@@ -67,7 +67,7 @@ function tail(map, kind, a, path, sink = () => 0, skew = null) { // path: [x, y,
   const C = s => { const e = s > 1 ? s - 1 : 0, p = S(s); if (!e) return p; const q = S(0.98); return [p[0] + (p[0] - q[0]) * e / 0.02, p[1] + (p[1] - q[1]) * e / 0.02, p[2]]; };
   const nor = (x, y) => norm([-(Z(x + 0.02, y) - Z(x - 0.02, y)) / 0.04, -(Z(x, y + 0.02) - Z(x, y - 0.02)) / 0.04, 1]);
   const pos = (s, u) => { const [n, h] = sec.at(u), c = C(s), p = S(Math.min(1, s + 0.02)), q = S(Math.max(0, Math.min(1, s + 0.02) - 0.04)), l = Math.hypot(p[0] - q[0], p[1] - q[1]) || 1, wx = skew ? Math.cos(skew(s)) : -(p[1] - q[1]) / l, wy = skew ? Math.sin(skew(s)) : (p[0] - q[0]) / l, k = h * c[2] / b, x = c[0] + wx * k, y = c[1] + wy * k, N = nor(x, y), v = h / b;
-    return add([x, y, Z(x, y)], N, a * 0.8 + n + sink(s) + clamp(n / a * 0.5 + 0.5, 0, 1) * (0.006 * noise(v * 1.4, s * 4, kind) - 0.006 * v * v)); };
+    return add([x, y, Z(x, y)], N, a * 1.05 + n + sink(s) + clamp(n / a * 0.5 + 0.5, 0, 1) * (0.006 * noise(v * 1.4, s * 4, kind) - 0.006 * v * v)); };
   const frame = s => { const c0 = pos(s, 0.0), c1 = pos(s, 0.5), c = c0.map((v, i) => (v + c1[i]) / 2), T = norm(sub(pos(s + 0.01, 0.5), pos(s - 0.01, 0.5))), N = nor(c[0], c[1]); return { T, N, W: norm(cross(N, T)), c }; };
   return { kind, a, b, pos, frame, sec, len: len * 1.04, end: true, width: s => C(s)[2] };
 }
@@ -92,17 +92,17 @@ export function buildScarf(rand) {
   }
 
   // 編み目。1目 = V字の2本の毛糸
-  const legs = [], WALE = 0.0365, ROW = 0.0315, jit = () => rand() - 0.5;
+  const legs = [], WALE = 0.0362, ROW = 0.031, jit = () => rand() - 0.5;
   for (const p of parts) {
     const nw = Math.round(p.sec.per / WALE / 2) * 2, nr = Math.round(p.len / ROW), e = 0.35 / nr, eu = 0.35 / nw;
     for (let j = 0; j < nw; j++) for (let i = 0; i < nr; i++) {
       const s = (i + 0.5) / nr, u = (j + 0.5) / nw, c = p.pos(s, u), Tu = sub(p.pos(s + e, u), p.pos(s - e, u)), row = clamp(Math.hypot(...Tu) / 0.7, ROW * 0.9, ROW * 1.7), T = norm(Tu), Au = sub(p.pos(s, u + eu), p.pos(s, u - eu)), f = p.frame(s);
       let n = norm(cross(T, Au)); const A = norm(add(Au, T, -dot(Au, T))), wl = Math.abs(dot(Au, A)) / 0.7; if (dot(n, sub(c, f.c)) < 0) n = n.map(v => -v);
       if (dot(n, f.N) < -0.88) continue; // 体に接する側は見えない
-      const lift = jit() * 0.003, big = 1 + jit() * 0.1;
+      const lift = jit() * 0.006, big = 1 + jit() * 0.18, tw = jit() * 0.13;
       for (const sd of [-1, 1]) {
-        const ang = 0.39 + jit() * 0.11, d = norm(add(T.map(v => v * Math.cos(ang)), A, sd * Math.sin(ang)));
-        legs.push({ p: add(add(add(c, A, sd * wl * 0.235), n, lift), T, jit() * 0.003), d, n, len: row * (1.06 + jit() * 0.08), rad: clamp(wl, WALE * 0.8, WALE * 1.5) * (0.268 + jit() * 0.03) * big, ao: p.kind === 4 ? mix(0.62, 1, sstep(0.3, 0.5, s)) : 1, bend: 0.0085, kind: p.kind });
+        const ang = 0.41 + jit() * 0.19 + sd * tw, d = norm(add(T.map(v => v * Math.cos(ang)), A, sd * Math.sin(ang)));
+        legs.push({ p: add(add(add(c, A, sd * wl * 0.235), n, lift), T, jit() * 0.007), d, n, len: row * (1.06 + jit() * 0.18), rad: clamp(wl, WALE * 0.8, WALE * 1.5) * (0.275 + jit() * 0.05) * big, ao: p.kind === 4 ? mix(0.62, 1, sstep(0.3, 0.5, s)) : 1, bend: 0.0095, kind: p.kind });
       }
     }
     if (p.end) { // 編み終わりのふち: 端の厚みを包む、太めの1段

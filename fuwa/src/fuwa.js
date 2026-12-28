@@ -23,7 +23,7 @@ export function createFuwa(bytes, meta, U, lite = false) {
   // 地肌（体・コート・マフラーの下地）
   const base = { position: attr(g.pos, 3), normal: attr(g.nor, 3), bent: attr(g.bent, 3), ao: attr(g.ao, 1), len: attr(g.len, 1), bi: attr(g.bi, 4), bw: attr(g.bw, 4, true) };
   const idx = attr(g.idx, 1), sub = ([s, n]) => { const x = new THREE.BufferGeometry(); for (const k in base) x.setAttribute(k, base[k]); x.setIndex(idx); x.setDrawRange(s, n); return x; };
-  const skins = [['body', 0, 7.0, 0.84], ['coat', 1, 8.0, 0.92], ['scarf', 2, 5, 0.62]].map(([k, i, sc, b]) => {
+  const skins = [['body', 0, 7.0, 0.84], ['coat', 1, 8.0, 0.92], ['scarf', 2, 5, 0.26]].map(([k, i, sc, b]) => {
     const geo = sub(meta.ranges[k]), m = mat(S.skinVert, k === 'coat' ? S.feltFrag : S.skinFrag, { uFelt: F(felt), uAlb: V3(FUR[i].col), uTexScale: F(sc), uBase: F(b), uPuff: F(0) }, { side: k === 'coat' ? THREE.DoubleSide : THREE.FrontSide });
     if (k === 'scarf') put(shadow, geo, smat(S.skinVert, { uPuff: F(0.006) })); // 編み目は細かすぎるので、影は下地の筒で代用
     return put(group, geo, m);
@@ -54,7 +54,7 @@ export function createFuwa(bytes, meta, U, lite = false) {
   const ids = new Float32Array(st.n), idA = new THREE.InstancedBufferAttribute(ids, 1).setUsage(THREE.DynamicDrawUsage), sids = Float32Array.from({ length: st.n }, (_, i) => i);
   const strip = seg => { const p = [], ix = []; for (let i = 0; i < seg; i++) { const t = i / seg; p.push(-1, t, 0, 1, t, 0); } p.push(0, 1, 0); for (let i = 0; i < seg - 1; i++) { const a = i * 2; ix.push(a, a + 1, a + 2, a + 1, a + 3, a + 2); } const e = (seg - 1) * 2; ix.push(e, e + 1, e + 2); return [new THREE.Float32BufferAttribute(p, 3), ix]; };
   const furGeo = (seg, a) => { const G = new THREE.InstancedBufferGeometry(), [p, ix] = strip(seg); G.setAttribute('position', p); G.setIndex(ix); G.setAttribute('aId', a); return G; };
-  const fu = { uData: { value: dt }, uW: F(TEX_W), uWidth: F(1), uMinPx: F(0.36), uRoot: F(0.62), uSpec: F(0.05), uRim: F(0.42), uTrans: F(0.12), uLenMul: F(1) };
+  const fu = { uData: { value: dt }, uW: F(TEX_W), uWidth: F(1), uMinPx: F(0.36), uRoot: F(0.56), uSpec: F(0.05), uRim: F(0.42), uTrans: F(0.12), uLenMul: F(1) };
   const fur = put(group, furGeo(lite ? 3 : 5, idA), mat(S.furVert, S.furFrag, fu, { side: THREE.DoubleSide }));
   const furS = put(shadow, furGeo(lite ? 2 : 3, new THREE.InstancedBufferAttribute(sids, 1)), smat(S.furVert, { ...fu, uWidth: F(1.7) }));
 

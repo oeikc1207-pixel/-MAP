@@ -189,13 +189,13 @@ void main(){
   // 糸のより（ねじれ）と細かい繊維
   float tw=vU.x*2.2+vU.y*190.; float ply=sin(tw), pc=cos(tw);
   vec2 fb=texture(uTex, vec2(vU.x*.055+vU.y*1.6, vU.y*1.5)+vRnd*vec2(1.,3.7),-1.).rg;   // 糸に沿った細い繊維
-  N=normalize(N+S*pc*.34+D*pc*.16+S*(fb.r-.45)*.8+D*(fb.g-.5)*.35);
-  vec3 alb=uAlb*(.95+.1*vRnd)*mix(.76,1.16,fb.r)*mix(.95,1.04,fb.g);
-  float occ=vAo*mix(.34,1.,smoothstep(.12,.92,cos(vU.x)*.5+.5))*mix(.66,1.,smoothstep(-1.,.1,ply))*mix(.42,1.,smoothstep(1.02,.55,abs(vT)));   // 糸の合わせ目ほど暗い
+  N=normalize(N+S*pc*.20+D*pc*.12+S*(fb.r-.45)*1.1+D*(fb.g-.5)*.35);
+  vec3 alb=uAlb*(.95+.1*vRnd)*mix(.70,1.20,fb.r)*mix(.92,1.06,fb.g);
+  float occ=vAo*mix(.26,1.,smoothstep(.12,.9,cos(vU.x)*.5+.5))*mix(.66,1.,smoothstep(-1.,.1,ply))*mix(.26,1.,smoothstep(1.02,.5,abs(vT)));   // 糸の合わせ目ほど暗い
   float sh=shadowAt(vW+N*.012, hash1(gl_FragCoord.xy+uFrame*17.), TAPS, uShadowSoft, uShadowBias);
   vec3 V=normalize(uCam-vW); float rim=pow(clamp(1.-dot(N,V),0.,1.),3.);
-  vec3 c=alb*(uKeyCol*wrapL(dot(N,uKeyDir),.6)*sh*bounceAO(mix(1.,occ,.5),alb)+ambient(normalize(N+vB*.7))*bounceAO(occ,alb));
-  c*=mix(vec3(.86,.75,.64),vec3(1.),smoothstep(.04,.5,occ));       // すき間は、灰色でなく温かい茶色に沈む
+  vec3 c=alb*(uKeyCol*wrapL(dot(N,uKeyDir),.85)*sh*bounceAO(mix(1.,occ,.5),alb)+ambient(normalize(N+vB*.7))*bounceAO(occ,alb));
+  c*=mix(vec3(.72,.575,.455),vec3(1.),smoothstep(.02,.52,occ));       // すき間は、灰色でなく温かい茶色に沈む
   c+=alb*rim*.16*occ;
   o=enc(c);
 }`;
