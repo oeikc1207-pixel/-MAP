@@ -44,12 +44,12 @@ function polygonize(f, lo, hi, h) {
 }
 const only = process.argv.includes('--fast') ? 1.6 : 1;
 S.setLift(S.LIFT); // 腕を開いた姿勢で形を作る
-const mb = polygonize(body, [-1.06, -0.06, -0.62], [1.06, 2.06, 0.62], 0.0175 * only); log('体', mb.V.length, '頂点');
-const mc = polygonize(coat, [-1.04, 0.12, -0.72], [1.04, 1.26, 0.74], 0.0138 * only); log('コート', mc.V.length, '頂点');
+const mb = polygonize(body, [-1.17, -0.06, -0.62], [1.17, 2.06, 0.62], 0.0175 * only); log('体', mb.V.length, '頂点');
+const mc = polygonize(coat, [-1.12, 0.08, -0.72], [1.12, 1.42, 0.74], 0.016 * only); log('コート', mc.V.length, '頂点');
 // 体が本当に「ひとつながり」か（連結成分の数）を確かめる
 { const p = mb.V.map((_, i) => i), r = i => { while (p[i] !== i) i = p[i] = p[p[i]]; return i; }; for (let i = 0; i < mb.I.length; i += 3) { p[r(mb.I[i])] = r(mb.I[i + 1]); p[r(mb.I[i + 1])] = r(mb.I[i + 2]); } const k = new Set(mb.V.map((_, i) => r(i))).size; log('体のかたまりの数 =', k); if (k !== 1) throw new Error('体がひとつながりになっていない'); }
 // 影を落とすためだけの、粗い体
-const mp = polygonize((x, y, z) => { const d = body(x, y, z); return y < 1.35 ? Math.min(d, S.coatSolid(x, y, z)) : d; }, [-1.05, -0.08, -0.72], [1.05, 2.1, 0.74], 0.026); log('影用', mp.V.length, '頂点');
+const mp = polygonize((x, y, z) => { const d = body(x, y, z); return y < 1.5 ? Math.min(d, S.coatSolid(x, y, z)) : d; }, [-1.17, -0.08, -0.72], [1.17, 2.1, 0.74], 0.026); log('影用', mp.V.length, '頂点');
 S.setLift(0); // ここから先は、腕を下ろした基本の姿勢
 const sc = buildScarf(rand); log('マフラー 編み糸', sc.legs.length, '本');
 
@@ -92,21 +92,6 @@ function occl(p, n, off = 0.02, count = 96) {
   return [vis / count, norm([bx, by, bz])];
 }
 
-const BUTTONS = [...COAT.buttons.map(y => [COAT.buttonX, y, 1, 0.031]), [0.155, COAT.belt, -1, 0.021], [-0.155, COAT.belt, -1, 0.021]]; // x, y, 前後, 半径
-
-// ---- コートの縫い目・段差のそば（毛を短くする）
-function seam(x, y, z) {
-  const [ad, as] = armParam(x, y, z); let s = 0; const G = (d, w) => Math.exp(-d * d / (w * w));
-  if (ad < 0.21) s = Math.max(s, G(as - (WRIST - 0.1), 0.011));
-  if (z > 0.1) {
-    s = Math.max(s, G(x - COAT.edgeX - 0.006 * Math.sin(y * 7) - 0.006, 0.012));
-    const px = Math.abs(x) - 0.318, py = y - 0.452 - 0.12 * px, bx = (a, b, hx, hy, r) => Math.hypot(Math.max(Math.abs(a) - hx + r, 0), Math.max(Math.abs(b) - hy + r, 0)) + Math.min(Math.max(Math.abs(a) - hx + r, Math.abs(b) - hy + r), 0) - r;
-    s = Math.max(s, G(bx(px, py, 0.098, 0.088, 0.032) - 0.007, 0.011), G(bx(px, py - 0.073, 0.106, 0.031, 0.02) - 0.006, 0.011));
-  }
-  if (z < -0.1 && ad > 0.2) { const b = Math.max(Math.abs(x) - 0.2, Math.abs(y - COAT.belt) - 0.034); s = Math.max(s, G(b - 0.007, 0.011)); if (y < COAT.belt - 0.035) s = Math.max(s, G(x, 0.016)); }
-  return s;
-}
-
 // ---- 毛の流れの向き。頭はつむじから放射、顔のまわりは外へ、ほかは下へ。ノイズで乱す
 const curl = (p, f, s) => { const e = 0.02, n = (x, y, z, o) => noise(x * f + o, y * f + o * 1.7, z * f - o); const [x, y, z] = p; return [n(x, y + e, z, 3 + s) - n(x, y - e, z, 3 + s) - n(x, y, z + e, 9 + s) + n(x, y, z - e, 9 + s), n(x, y, z + e, 17 + s) - n(x, y, z - e, 17 + s) - n(x + e, y, z, 3 + s) + n(x - e, y, z, 3 + s), n(x + e, y, z, 9 + s) - n(x - e, y, z, 9 + s) - n(x, y + e, z, 17 + s) + n(x, y - e, z, 17 + s)].map(v => v / (2 * e * f)); };
 function flowDir(p, n, part) {
@@ -130,27 +115,26 @@ const addMesh = (V, Nn, part, fn, partOf) => { const base = P.length; V.forEach(
     P.push(p); N.push(n); AO.push((r.ao ? Math.max(ao, r.ao) : ao) * (r.dark ?? 1)); BN.push(bn); FL.push(fl); LEN.push(r.len); DEN.push(r.den); BI.push(w.b); BW.push(w.w); }); return base; };
 const covered = mb.V.map(p => S.underCoat(...p));
 const bodyBase = addMesh(mb.V, mb.N, 0, (p, n, i, q, qn) => {
-  const [x, y, z] = p; let len = 0.038, den = 1;
+  const [x, y, z] = p; let len = 0.046, den = 1;
   if (covered[i]) den = 0;
   if (z > 0.05 && y > 1) { const q = faceQ(x, y); if (q < 0.955) den = 0; else den = mix(2.6, 1, sstep(1.0, 1.12, q)); len *= mix(0.55, 1, sstep(0.97, 1.25, q)); }
   if (y > 1.0 && y < 1.32 && dist(...q.map((v, a) => v + qn[a] * 0.012)) < 0.004) den = 0;
-  if (y < 0.85 && Math.abs(x) > 0.5) len = 0.026;
-  if (y < 0.33) { len = 0.022 * mix(0.35, 1, sstep(0.0, 0.07, y)) * (Math.abs(x) < 0.12 ? 0.6 : 1); if (y < 0.006) den = 0; }
+  if (y < 0.85 && Math.abs(x) > 0.5) len = 0.027;
+  if (y < 0.33) { len = 0.034 * mix(0.35, 1, sstep(0.0, 0.07, y)) * (Math.abs(x) < 0.1 ? 0.6 : 1); if (y < 0.006) den = 0; }
   len *= 1 + 0.12 * noise(x * 6, y * 6, z * 6);
-  return { len, den, ao: z > 0.05 && y > 1.1 ? 0.8 * sstep(1.2, 1.06, faceQ(x, y)) : y < 0.3 ? mix(0.6, 0.12, sstep(0.07, 0.19, y)) * sstep(-0.01, 0.05, y) : 0, dark: y < 0.3 ? mix(0.35, 1, sstep(0.0, 0.045, y)) : 1 };
+  return { len, den, ao: z > 0.05 && y > 1.1 ? 0.62 * sstep(1.2, 1.06, faceQ(x, y)) : y < 0.3 ? mix(0.6, 0.06, sstep(0.05, 0.155, y)) * sstep(-0.01, 0.05, y) : 0, dark: y < 0.3 ? mix(0.35, 1, sstep(0.0, 0.045, y)) : 1 };
 });
 const inner = mc.V.map(p => coatOuter(...p) < -COAT.thick * 0.55);
 const coatBase = addMesh(mc.V, mc.N, 1, (p, n, i, q, qn) => {
-  const [x, y, z] = p; let btn = 1, den = inner[i] ? 0 : 1, len = 0.0245 * (1 + 0.15 * noise(x * 8, y * 8, z * 8)) * (1 - 0.62 * seam(x, y, z));
-  for (const [bx, by, bs, br] of BUTTONS) if (z * bs > 0) { const d = Math.hypot(x - bx, y - by); if (d < br * 1.02) den = 0; len *= mix(0.45, 1, sstep(br, br * 1.9, d)); btn = Math.min(btn, mix(0.3, 1, sstep(br * 0.95, br * 1.45, d))); }
-  if (y > 0.88 && dist(...q.map((v, a) => v + qn[a] * 0.014)) < 0.002) den = 0;
-  len *= mix(0.55, 1, sstep(COAT.hem, COAT.hem + 0.06, y));
-  return { len, den, dark: btn, ao: 0.3 };
+  const y = p[1]; let den = inner[i] ? 0 : 1; // ウールの表面の、ごく短い毛羽
+  if (y > 0.85 && dist(...q.map((v, a) => v + qn[a] * 0.014)) < 0.002) den = 0;
+  const e = p[0] - COAT.edgeX - 0.004 * Math.sin(y * 6), dark = p[2] > 0.1 && e < 0.004 ? 1 - 0.55 * Math.exp(-((e + 0.008) ** 2) / 0.018 ** 2) : 1; // 重なりの下は影になる
+  return { len: 0.0095, den, ao: 0.12, dark };
 });
 const scN = sc.V.map(() => [0, 0, 0]);
 for (let i = 0; i < sc.I.length; i += 3) { const [a, b, c] = [sc.V[sc.I[i]], sc.V[sc.I[i + 1]], sc.V[sc.I[i + 2]]], u = b.map((v, k) => v - a[k]), w = c.map((v, k) => v - a[k]), n = [u[1] * w[2] - u[2] * w[1], u[2] * w[0] - u[0] * w[2], u[0] * w[1] - u[1] * w[0]]; for (let k = 0; k < 3; k++) for (let q = 0; q < 3; q++) scN[sc.I[i + k]][q] += n[q]; }
 scN.forEach((n, i) => { scN[i] = norm(n); });
-const scBase = addMesh(sc.V, scN, 2, (p, n, i) => { const er = norm([p[0], 0, p[2]]); return { len: 0.013, den: sc.K[i] === 2 && dot(n, er) < -0.3 ? 0 : 1, ao: sc.K[i] === 3 ? 0.55 : 0.25 }; }, i => sc.K[i]);
+const scBase = addMesh(sc.V, scN, 2, (p, n, i) => { const back = sc.K[i] === 2 ? dot(n, norm([p[0], 0, p[2]])) < -0.3 : n[2] < -0.2; return { len: 0.019, den: back ? 0 : 1, ao: 0.4 }; }, i => sc.K[i]);
 log('頂点の属性', P.length);
 
 const I = [], ranges = {};
@@ -158,7 +142,7 @@ const I = [], ranges = {};
   const vis = [], hid = []; for (let i = 0; i < mb.I.length; i += 3) { const t = [mb.I[i], mb.I[i + 1], mb.I[i + 2]]; (t.every(v => covered[v]) ? hid : vis).push(...t); }
   ranges.body = [0, vis.length]; ranges.bodyHidden = [vis.length, hid.length]; for (const v of vis) I.push(v + bodyBase); for (const v of hid) I.push(v + bodyBase);
   const cs = I.length; // コートの裏地は、すそと袖口の近くだけ残す
-  for (let i = 0; i < mc.I.length; i += 3) { const t = [mc.I[i], mc.I[i + 1], mc.I[i + 2]]; if (t.every(v => { const p = mc.V[v]; const [ad, as] = armParam(...p); return inner[v] && p[1] > 0.4 && !(as > WRIST - 0.1 && ad < 0.2) || p[1] > 1.12; })) continue; for (const v of t) I.push(v + coatBase); }
+  for (let i = 0; i < mc.I.length; i += 3) { const t = [mc.I[i], mc.I[i + 1], mc.I[i + 2]]; if (t.every(v => { const p = mc.V[v]; const [ad, as] = armParam(...p); return inner[v] && p[1] > 0.4 && !(as > WRIST - 0.1 && ad < 0.24) ; })) continue; for (const v of t) I.push(v + coatBase); }
   ranges.coat = [cs, I.length - cs]; const ss = I.length; for (const v of sc.I) I.push(v + scBase); ranges.scarf = [ss, I.length - ss];
 }
 
@@ -200,7 +184,7 @@ function scatter(range, count) {
   const res = out.map(q => { let bd = 1e9, b = q; const c = [0, 1, 2].map(a => Math.floor(cp[q * 3 + a] / cell)); for (let a = -1; a <= 1; a++) for (let e = -1; e <= 1; e++) for (let g = -1; g <= 1; g++) for (const o of map.get(kk(c[0] + a, c[1] + e, c[2] + g)) || []) { const d = (cp[o * 3] - cp[q * 3]) ** 2 + (cp[o * 3 + 1] - cp[q * 3 + 1]) ** 2 + (cp[o * 3 + 2] - cp[q * 3 + 2]) ** 2; if (d < bd) { bd = d; b = o; } } return { t: ct[q], u: cb[q * 2], v: cb[q * 2 + 1], c: [0, 1, 2].map(a => cp[b * 3 + a] - cp[q * 3 + a]) }; });
   log('毛', count, '本 / 面積', A.toFixed(2)); return res;
 }
-const NB = 61000, NC = 39000, NS = 10000, total = NB + NC + NS;
+const NB = 92000, NC = 9000, NS = 9000, total = NB + NC + NS;
 const groups = [scatter(ranges.body, NB), scatter(ranges.coat, NC), scatter(ranges.scarf, NS)];
 const strands = []; { const at = [0, 0, 0]; for (let i = 0; i < total; i++) { let g = 0, best = -1; groups.forEach((G, k) => { const lag = (i + 1) * G.length / total - at[k]; if (lag > best && at[k] < G.length) { best = lag; g = k; } }); strands.push({ ...groups[g][at[g]++], g }); } }
 
@@ -210,8 +194,6 @@ const fV = [], fI = []; { const NR = 40, NA = 96; fV.push([0, FACE.cy]); for (le
 const face = fV.map(([x, y]) => { const e = 0.004, z = faceZ(x, y), n = norm([-(faceZ(x + e, y) - faceZ(x - e, y)) / (2 * e), -(faceZ(x, y + e) - faceZ(x, y - e)) / (2 * e), 1]); const [ao, bn] = occl([x, y, z], n, 0.012); return { p: [x, y, z], n, ao, bn }; });
 const surf = (x, y) => ({ z: faceZ(x, y), n: norm([-(faceZ(x + 0.01, y) - faceZ(x - 0.01, y)) / 0.02, -(faceZ(x, y + 0.01) - faceZ(x, y - 0.01)) / 0.02, 1]) });
 const meta = { eyes: [1, -1].map(s => ({ x: s * EYE.x, y: EYE.y, ...surf(s * EYE.x, EYE.y) })), mouth: Array.from({ length: 25 }, (_, i) => { const u = i / 12 - 1, x = u * MOUTH.w, y = MOUTH.y + MOUTH.sag * (u * u - 0.55); return [x, y, surf(x, y).z]; }) };
-// ボタン: コートの表面に置く
-meta.buttons = BUTTONS.map(([x, y, s]) => { let z = 0.8; for (let i = 0; i < 100; i++) { const d = coatOuter(x, y, s * z); if (d < 5e-4) break; z -= d * 0.8; } const n = grad(coatOuter, x, y, s * z, 0.02).slice(0, 3); return { p: [x, y, s * z], n, r: s > 0 ? 0.031 : 0.021, ...boneWeights(x, y, s * z, 1), ao: occl([x, y, s * z], n)[0] }; });
 meta.bones = BONES;
 
 // ---- 床の影（遮蔽）
@@ -229,7 +211,7 @@ put('bi', Uint8Array.from(BI.flat())); put('bw', Uint8Array.from(BW.flat())); pu
 put('sTri', Uint32Array.from(strands, s => s.t)); put('sUV', Uint8Array.from(strands.flatMap(s => [s.u, s.v]))); put('sClump', s8(strands.map(s => s.c.map(v => v / 0.08)))); put('sGrp', Uint8Array.from(strands, s => s.g));
 { const n = sc.legs.length; sc.legs = sc.legs.filter(l => occl(l.p, l.n, 0.03, 48)[0] > 0.035); log('編み糸', n, '→ 見える分', sc.legs.length); }
 const la = sc.legs.map(l => occl(l.p, l.n, 0.03, 48)), lw = sc.legs.map(l => boneWeights(...l.p, l.kind));
-put('lPos', qp(sc.legs.map(l => sh(l.p)))); put('lDir', s16(sc.legs.map(l => l.d))); put('lNor', s16(sc.legs.map(l => l.n))); put('lSize', Float32Array.from(sc.legs.flatMap(l => [l.len, l.rad, l.bend, Math.max(la[sc.legs.indexOf(l)][0], l.kind === 3 ? 0.55 : 0.2) * l.ao]))); put('lBent', s8(la.map(a => a[1]))); put('lBi', Uint8Array.from(lw.flatMap(w => w.b))); put('lBw', Uint8Array.from(lw.flatMap(w => w.w)));
+put('lPos', qp(sc.legs.map(l => sh(l.p)))); put('lDir', s16(sc.legs.map(l => l.d))); put('lNor', s16(sc.legs.map(l => l.n))); put('lSize', Float32Array.from(sc.legs.flatMap(l => [l.len, l.rad, l.bend, Math.max(la[sc.legs.indexOf(l)][0], 0.6) * l.ao]))); put('lBent', s8(la.map(a => a[1]))); put('lBi', Uint8Array.from(lw.flatMap(w => w.b))); put('lBw', Uint8Array.from(lw.flatMap(w => w.w)));
 put('fPos', Float32Array.from(face.flatMap(f => f.p))); put('fNor', s16(face.map(f => f.n))); put('fAo', u8(face.map(f => f.ao))); put('fBent', s8(face.map(f => f.bn))); put('fIdx', Uint16Array.from(fI));
 put('ground', ground);
 put('pPos', qp(proxy.map(v => sh(v.q)))); put('pNor', s16(proxy.map(v => v.n))); put('pBi', Uint8Array.from(proxy.flatMap(v => v.w.b))); put('pBw', Uint8Array.from(proxy.flatMap(v => v.w.w))); put('pIdx', Uint16Array.from(mp.I)); if (mp.V.length > 65535) throw new Error('影用の頂点が多すぎる');

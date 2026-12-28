@@ -17,9 +17,9 @@ export const TEX_W = 1792, STRIDE = 7; // 1本につき7マス
 
 // 毛の見た目の設定。0 体, 1 コート, 2 マフラー
 export const FUR = [
-  { col: [0.738, 0.638, 0.496], width: 0.00082, lean: 1.3, spread: 0.62, clump: 0.26, lenVar: 0.36 },
-  { col: [0.872, 0.847, 0.80], width: 0.0009, lean: 1.25, spread: 0.85, clump: 0.32, lenVar: 0.4 },
-  { col: [0.915, 0.828, 0.695], width: 0.0007, lean: 0.9, spread: 3.2, clump: 0.0, lenVar: 1.0 },
+  { col: [0.792, 0.705, 0.598], width: 0.00066, lean: 1.25, spread: 0.55, clump: 0.42, lenVar: 0.4 },
+  { col: [0.80, 0.756, 0.705], width: 0.00045, lean: 1.5, spread: 3.2, clump: 0, lenVar: 0.8 },
+  { col: [0.868, 0.795, 0.705], width: 0.0005, lean: 0.9, spread: 3.2, clump: 0.0, lenVar: 1.0 },
 ];
 
 export function buildStrands(g, max = Infinity) {
@@ -33,11 +33,11 @@ export function buildStrands(g, max = Infinity) {
     let fx = L3(g.flow, 0), fy = L3(g.flow, 1), fz = L3(g.flow, 2), d = fx * nx + fy * ny + fz * nz; fx -= nx * d; fy -= ny * d; fz -= nz * d; const fl = Math.min(1, Math.hypot(fx, fy, fz)); l = 1 / (fl + 1e-6); fx *= l; fy *= l; fz *= l;
     // 流れの向きを1本ずつばらつかせる
     const an = gauss() * F.spread, ca = Math.cos(an), sa = Math.sin(an), bx = ny * fz - nz * fy, by = nz * fx - nx * fz, bz = nx * fy - ny * fx; fx = fx * ca + bx * sa; fy = fy * ca + by * sa; fz = fz * ca + bz * sa;
-    let cover = 1; if (G === 0 && pz > 0.1 && py > 1.15) { const q = faceQ(px, py); if (q < 1.05 && r() < 0.6 * Math.min(1, (1.05 - q) / 0.05)) { fx = -fx; fy = -fy; fz = -fz; cover = 0.62 + 0.3 * r(); } } // 顔のふちの毛は、半分ほど肌にかぶせる
+    let cover = 1; if (G === 0 && pz > 0.1 && py > 1.15) { const q = faceQ(px, py); if (q < 1.05 && r() < 0.8 * Math.min(1, (1.05 - q) / 0.05)) { fx = -fx; fy = -fy; fz = -fz; cover = 0.75 + 0.45 * r(); } } // 顔のふちの毛は、半分ほど肌にかぶせる
     const guard = cover * (r() < 0.04 ? 1.18 : 1), len = (g.len[a] * w + g.len[b] * u + g.len[c] * v) * (1 - F.lenVar * r()) * guard * 1.12;
     const lean = Math.max(0.12, F.lean * (0.15 + 0.85 * fl) * (1 + 0.55 * gauss())), m = len / Math.hypot(1, lean), m1 = len * 0.52 / Math.hypot(1, lean * 0.35), cs = F.clump * (0.55 + 0.9 * r()), cq = k => g.sClump[i * 3 + k] / 127 * 0.08 * cs;
     if (G === 2) { const o = 0.0095; px += nx * o; py += ny * o; pz += nz * o; }
-    const seed = r(), o = i * STRIDE * 4, br = 1 + 0.03 * gauss(), hue = 0.018 * gauss();
+    const seed = r(), o = i * STRIDE * 4, br = 1 + 0.03 * gauss(), hue = 0.018 * gauss() + (G === 0 && py < 0.35 ? 0.045 : 0); // 足は少し赤みのある色
     const ao = g.ao[a] * w + g.ao[b] * u + g.ao[c] * v, k = u > v ? (u > w ? b : a) : (v > w ? c : a);
     T.set([px, py, pz, seed, nx, ny, nz, len,
       (nx + fx * lean) * m + cq(0), (ny + fy * lean) * m + cq(1), (nz + fz * lean) * m + cq(2), F.width * (0.72 + 0.56 * r()),
@@ -56,6 +56,17 @@ export function furTexture(size = 512) {
   for (let i = 0; i < 9000; i++) {
     const L = 22 + r() * 34, x0 = r() * size, y0 = r() * size, an = (r() - 0.5) * 1.3, sx = Math.sin(an), sy = -Math.cos(an), cv = (r() - 0.5) * 0.03, v = 0.35 + 0.65 * r() * (0.4 + 0.6 * i / 9000), tone = r(), W = 1.5;
     for (let s = 0; s < L; s++) { const t = s / L, x = x0 + sx * s + cv * s * s, y = y0 + sy * s; for (let w = -2; w <= 2; w++) { const xx = Math.round(x + w), k = Math.exp(-((xx - x) ** 2) / (W * (1 - t * 0.6))), q = ((xx % size) + size) % size + (((Math.round(y) % size) + size) % size) * size; a[q] += (v * (0.25 + 0.75 * t) - a[q]) * k; h[q] += (tone - h[q]) * k; } }
+  }
+  const o = new Uint8Array(size * size * 4); for (let i = 0; i < size * size; i++) { o[i * 4] = a[i] * 255; o[i * 4 + 1] = h[i] * 255; o[i * 4 + 3] = 255; }
+  return o;
+}
+
+// ウール生地の模様: 細い繊維が、いろんな向きにからまって圧縮された面（つなぎ目なし）
+export function feltTexture(size = 512) {
+  const r = rng(11), a = new Float32Array(size * size).fill(0.5), h = new Float32Array(size * size).fill(0.5);
+  for (let i = 0; i < 15000; i++) {
+    const L = 14 + r() * 30, cv = (r() - 0.5) * 0.14, v = r(), tone = r(), k0 = 0.22 + 0.4 * r(); let x = r() * size, y = r() * size, an = r() * 6.283;
+    for (let s = 0; s < L; s++) { an += cv; x += Math.cos(an); y += Math.sin(an); const fade = Math.sin(Math.PI * s / L) * k0; for (let dy = 0; dy <= 1; dy++) for (let dx = 0; dx <= 1; dx++) { const X = Math.floor(x) + dx, Y = Math.floor(y) + dy, w = (1 - Math.abs(x - X)) * (1 - Math.abs(y - Y)) * fade, q = ((X % size) + size) % size + (((Y % size) + size) % size) * size; a[q] += (v - a[q]) * w; h[q] += (tone - h[q]) * w * 0.7; } }
   }
   const o = new Uint8Array(size * size * 4); for (let i = 0; i < size * size; i++) { o[i * 4] = a[i] * 255; o[i * 4 + 1] = h[i] * 255; o[i * 4 + 3] = 255; }
   return o;

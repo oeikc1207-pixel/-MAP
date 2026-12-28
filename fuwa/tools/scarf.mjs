@@ -1,179 +1,114 @@
-// 二重に巻いたニットマフラー。帯の面 → 編み目（V字の毛糸）の並び、の順に作る。
-import { clamp, mix, sstep, noise, body, coatOuter, coatHem, COAT } from './shape.mjs';
+// 太い毛糸の幅広マフラー。首にひと回しして前で交差し、2本の端が垂れる。
+// 帯の面 → 編み目（V字の毛糸）の並び、の順に作る。
+import { clamp, mix, sstep, noise, body, coatOuter, COAT } from './shape.mjs';
 
-const PI = Math.PI, TAU = PI * 2;
+const TAU = Math.PI * 2;
 const norm = v => { const l = Math.hypot(...v) || 1; return v.map(c => c / l); };
 const add = (a, b, s = 1) => a.map((c, i) => c + b[i] * s);
 const sub = (a, b) => a.map((c, i) => c - b[i]);
 const cross = (a, b) => [a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0]];
 const dot = (a, b) => a[0] * b[0] + a[1] * b[1] + a[2] * b[2];
+const solid = (x, y, z) => { let d = body(x, y, z); if (y < COAT.top) d = Math.min(d, coatOuter(x, y, z)); return d; };
 
-const solid = (x, y, z) => {
-  let d = body(x, y, z);
-  if (y < COAT.top) d = Math.min(d, coatOuter(x, y, z));
-  return d;
-};
-// 外から内へ進んで、表面までの半径を測る
-function surfR(th, y, from = 0.85) {
-  let r = from; const s = Math.sin(th), c = Math.cos(th);
-  for (let i = 0; i < 60; i++) { const d = solid(r * s, y, r * c); if (d < 0.0015) break; r -= Math.max(d * 0.8, 0.001); }
-  return r;
+// 点を通るなめらかな曲線。pts: [位置, 値...]
+function spline(pts) {
+  const n = pts.length, X = pts.map(p => p[0]);
+  return x => { x = clamp(x, X[0], X[n - 1]); let i = 0; while (i < n - 2 && x > X[i + 1]) i++; const h = X[i + 1] - X[i], t = (x - X[i]) / h;
+    return pts[0].slice(1).map((_, k) => { k++; const d = j => j <= 0 ? (pts[1][k] - pts[0][k]) / (X[1] - X[0]) : j >= n - 1 ? (pts[n - 1][k] - pts[n - 2][k]) / (X[n - 1] - X[n - 2]) : (pts[j + 1][k] - pts[j - 1][k]) / (X[j + 1] - X[j - 1]);
+      const a = pts[i][k], b = pts[i + 1][k], t2 = t * t, t3 = t2 * t; return (2 * t3 - 3 * t2 + 1) * a + (t3 - 2 * t2 + t) * h * d(i) + (3 * t2 - 2 * t3) * b + (t3 - t2) * h * d(i + 1); }); };
 }
-function blur(a, sigma, loop = true) {
-  const n = a.length, R = Math.ceil(sigma * 3), out = new Array(n);
-  for (let i = 0; i < n; i++) {
-    let s = 0, w = 0;
-    for (let k = -R; k <= R; k++) { const j = loop ? (i + k + n * 4) % n : clamp(i + k, 0, n - 1), g = Math.exp(-k * k / (2 * sigma * sigma)); s += a[j] * g; w += g; }
-    out[i] = s / w;
-  }
-  return out;
-}
-const sp = (v, p) => Math.sign(v) * Math.pow(Math.abs(v), p);
+const blur = (a, s) => a.map((_, i) => { let v = 0, w = 0; for (let k = -Math.ceil(s * 3); k <= s * 3; k++) { const g = Math.exp(-k * k / (2 * s * s)); v += a[clamp(i + k, 0, a.length - 1)] * g; w += g; } return v / w; });
 
-// 断面（角の丸い平たい楕円）を、周の長さで等間隔に引けるようにする
+// 断面（ふっくらした平たい帯）を、周の長さで等間隔に引けるようにする
 function section(a, b) {
-  const N = 256, pts = [], L = [0];
-  for (let i = 0; i <= N; i++) { const t = -PI + TAU * i / N; pts.push([a * sp(Math.cos(t), 0.72), b * sp(Math.sin(t), 0.86)]); }
+  const N = 256, sp = (v, p) => Math.sign(v) * Math.pow(Math.abs(v), p), pts = [], L = [0];
+  for (let i = 0; i <= N; i++) { const t = -Math.PI + TAU * i / N; pts.push([a * sp(Math.cos(t), 0.62), b * sp(Math.sin(t), 0.9)]); }
   for (let i = 1; i <= N; i++) L.push(L[i - 1] + Math.hypot(pts[i][0] - pts[i - 1][0], pts[i][1] - pts[i - 1][1]));
   return { per: L[N], at(u) { const s = (u - Math.floor(u)) * L[N]; let i = 1; while (L[i] < s) i++; const t = (s - L[i - 1]) / (L[i] - L[i - 1] || 1); return [mix(pts[i - 1][0], pts[i][0], t), mix(pts[i - 1][1], pts[i][1], t)]; } };
 }
 
-function makeRing({ y0, tilt, phase, a, b, push, seed, under, bump = 0 }) {
-  const N = 240, rows = [];
-  for (let i = 0; i < N; i++) {
-    const th = TAU * i / N;
-    const dt = Math.atan2(Math.sin(th + 0.27), Math.cos(th + 0.27)), gb = Math.exp(-dt * dt / 0.06);
-    const y = y0 + tilt * Math.cos(th - phase) + 0.006 * Math.sin(th * 3 + seed) - bump * 0.4 * gb;
-    const us = [-0.8, -0.4, 0, 0.4, 0.8], rs = us.map(u => Math.max(surfR(th, y + u * b), under ? under.outer(th, y + u * b) : 0));
-    // 接触面の傾き（最小二乗）と、食い込まない最小の半径
-    let sl = 0; us.forEach((u, k) => { sl += u * b * rs[k]; }); sl /= us.reduce((s, u) => s + (u * b) ** 2, 0);
-    sl = clamp(sl * 0.6, -0.4, 0.4);
-    const r0 = Math.max(...us.map((u, k) => rs[k] - sl * u * b));
-    rows.push([r0 + bump * gb, sl, y]); // 垂れの付け根の上にかぶさる分だけ、ふくらませる
+// ---- 首に巻く帯。右前（垂れの下）から後ろを回って、左前から中央へ下がってくる
+function neckBand() {
+  const a = 0.037, b = 0.112, t0 = 0.26, t1 = TAU + 0.2, N = 260;
+  const Y = spline([[0.26, 1.105], [0.6, 1.135], [1.0, 1.165], [1.57, 1.2], [2.4, 1.235], [3.14, 1.25], [3.9, 1.235], [4.71, 1.185], [5.3, 1.135], [5.85, 1.075], [6.28, 1.035], [6.6, 1.01]]);
+  const surfR = (th, y) => { let r = 0.95; const s = Math.sin(th), c = Math.cos(th); for (let i = 0; i < 70; i++) { const d = solid(r * s, y, r * c); if (d < 0.0015) break; r -= Math.max(d * 0.8, 0.001); } return r; };
+  let R = [], SL = [];
+  for (let i = 0; i <= N; i++) {
+    const th = mix(t0, t1, i / N), y = Y(th)[0], us = [-0.85, -0.45, 0, 0.45, 0.85], rs = us.map(u => surfR(th, y + u * b));
+    let sl = 0, w = 0; us.forEach((u, k) => { sl += u * b * rs[k]; w += (u * b) ** 2; }); sl = clamp(sl / w * 0.85, -0.75, 0.45);
+    R.push(Math.max(...us.map((u, k) => rs[k] - sl * u * b))); SL.push(sl);
   }
-  const R = blur(rows.map(r => r[0]), 5), S = blur(rows.map(r => r[1]), 8), Y = rows.map(r => r[2]);
-  const at = (arr, th) => { let t = ((th / TAU) % 1 + 1) % 1 * N; const i = Math.floor(t); return mix(arr[i % N], arr[(i + 1) % N], t - i); };
+  R = blur(R, 6); SL = blur(SL, 9);
+  const at = (A, s) => { const t = clamp(s, 0, 1) * N, i = Math.min(N - 1, Math.floor(t)); return mix(A[i], A[i + 1], t - i); };
+  const C = s => { const th = mix(t0, t1, s), r = at(R, s) + a * mix(0.5, -0.85, sstep(0.1, -0.7, Math.cos(th))) + 0.012 * Math.exp(-((th - 5.9) ** 2) / 0.12); return [Math.sin(th) * r, Y(clamp(th, t0, 6.6))[0], Math.cos(th) * r]; };
+  const frame = s => { const T = norm(sub(C(s + 0.004), C(s - 0.004))), th = mix(t0, t1, s), sl = at(SL, s), er = [Math.sin(th), 0, Math.cos(th)]; let n = norm([er[0], -sl, er[2]]); n = norm(add(n, T, -dot(n, T))); return { T, N: n, W: norm(cross(n, T)), c: C(s) }; };
   const sec = section(a, b);
-  const pos = (th, u) => {
-    const [n, h] = sec.at(u), er = [Math.sin(th), 0, Math.cos(th)], sl = at(S, th), il = 1 / Math.hypot(1, sl);
-    const U = [er[0] * sl * il, il, er[2] * sl * il], Nn = [er[0] * il, -sl * il, er[2] * il];
-    const v = h / b, outer = clamp(n / a, 0, 1);
-    // ふんわりしたたるみ・しわ
-    const fold = outer * (0.013 * Math.sin(v * 3.6 + 1.6 * noise(Math.sin(th) * 1.7, Math.cos(th) * 1.7, seed) * 2.2 + seed) + 0.007 * noise(Math.sin(th) * 5, v * 1.2, Math.cos(th) * 5 + seed));
-    const c = [er[0] * (at(R, th) + push + a * 0.8), at(Y, th), er[2] * (at(R, th) + push + a * 0.8)];
-    const hh = h * (1 + 0.07 * noise(Math.sin(th) * 2.3, seed + 4, Math.cos(th) * 2.3));
-    return add(add(c, U, hh), Nn, n + fold);
-  };
-  return {
-    kind: 2, pos, sec, len: TAU * (R.reduce((s, r) => s + r, 0) / N + push + a), loop: true, t: s => s * TAU,
-    outer(th, y) { const dy = (y - at(Y, th)) / b; return Math.abs(dy) > 1.05 ? 0 : at(R, th) + push + a * 1.7 * Math.pow(Math.max(0, 1 - Math.pow(Math.min(1, Math.abs(dy)), 3)), 0.5); },
-    centers() { const o = []; for (let i = 0; i < 150; i++) for (let k = -2; k <= 2; k++) { const th = TAU * i / 150, sl = at(S, th), er = [Math.sin(th), Math.cos(th)], h = k / 2 * (b - a), r = at(R, th) + push + a * 0.8 + sl * h; o.push([er[0] * r, at(Y, th) + h, er[1] * r, a]); } return o; },
-  };
+  const pos = (s, u) => { const [n, h] = sec.at(u), f = frame(s), v = h / b, o = clamp(n / a, 0, 1), W = f.W[1] < 0 ? f.W.map(k => -k) : f.W, th = mix(t0, t1, s);
+    const fold = o * (0.010 * Math.sin(v * 2.6 + 1.5 * noise(Math.sin(th) * 1.4, Math.cos(th) * 1.4, 2) + 0.6) + 0.006 * noise(Math.sin(th) * 4, v, Math.cos(th) * 4)); return add(add(f.c, W, h), f.N, n + fold); };
+  let len = 0; for (let i = 0; i < 200; i++) len += Math.hypot(...sub(C((i + 1) / 200), C(i / 200)));
+  return { kind: 2, a, b, pos, frame, sec, len, end: false };
 }
 
-function makeTail(ringB, ringA, { a, b0, b1, y0, y1, x0, x1 }) {
-  const N = 120, X = [], Y = [], Z = [];
-  for (let i = 0; i <= N; i++) {
-    const s = i / N, y = mix(y0, y1, s), x = mix(x0, x1, sstep(0, 0.9, s)) + 0.008 * Math.sin(s * 5 + 0.6);
-    let z = 0;
-    for (const dx of [-0.05, 0, 0.05]) {
-      let r = 0.9; for (let k = 0; k < 70; k++) { const d = solid(x + dx, y, r); if (d < 0.0015) break; r -= Math.max(d * 0.8, 0.001); }
-      const th = Math.atan2(x + dx, r); r = Math.max(r, ringB.outer(th, y) * Math.cos(th));
-      const ra = ringA.outer(th, y); if (ra) r = Math.min(r, ra * Math.cos(th) - 0.07);
-      z = Math.max(z, r);
-    }
-    X.push(x); Y.push(y); Z.push(z);
-  }
-  // 輪を越えたら、内側に急に落ちず自然に垂れる
-  const ds = (y0 - y1) / N;
-  for (let i = 1; i <= N; i++) Z[i] = Math.max(Z[i], Z[i - 1] - ds * 1.25);
-  for (let i = N - 1; i >= 0; i--) Z[i] = Math.max(Z[i], Z[i + 1] - ds * 2.2);
-  const Zs = blur(Z, 5, false);
-  const at = (arr, s) => { const t = clamp(s, 0, 1) * N, i = Math.min(N - 1, Math.floor(t)); return mix(arr[i], arr[i + 1], t - i); };
-  const C = s => { const e = s > 1 ? s - 1 : s < 0 ? s : 0; return [at(X, s), at(Y, s) - e * (y0 - y1), at(Zs, s) + a * 0.72]; };
-  const width = s => mix(b0, b1, sstep(0.08, 0.45, s)) * (1 + 0.03 * Math.sin(s * 9));
-  const sec = section(a, b1);
-  const frame = s => {
-    const T = norm(sub(C(s + 0.01), C(s - 0.01))), c = C(s), yaw = Math.atan2(c[0], c[2]) * 0.7;
-    let W = [Math.cos(yaw), 0, -Math.sin(yaw)]; const Nn = norm(cross(W, T).map(v => -v)); const Nf = Nn[2] < 0 ? Nn.map(v => -v) : Nn; W = norm(cross(T, Nf).map(v => -v));
-    if (W[0] < 0) W = W.map(v => -v);
-    return { T, W, N: Nf, c };
-  };
-  const pos = (s, u) => {
-    const [n, h] = sec.at(u), f = frame(s), w = width(s) / b1, v = h / b1, o = clamp(n / a * 0.5 + 0.5, 0, 1);
-    const curl = 0.012 * (v * v) * -1 + 0.007 * noise(v * 1.3, s * 6, 3.3) + 0.01 * Math.sin(v * 3 + 0.8) * sstep(0.35, 0.05, s);
-    return add(add(f.c, f.W, h * w), f.N, n + curl * o);
-  };
-  return {
-    kind: 3, pos, sec, len: Math.abs(y0 - y1) * 1.04, loop: false, t: s => s, frame, width,
-    centers() { const o = []; for (let i = 0; i <= 60; i++) for (let k = -3; k <= 3; k++) { const f = frame(i / 60), p = add(f.c, f.W, k / 3 * (width(i / 60) - a)); o.push([...p, a]); } return o; },
-  };
+// ---- 前から見た高さの地図（x, y → いちばん手前の z）。垂れは、この上に布のように乗せる
+const GX = 151, GY = 116, H0 = 0.01, X0 = -0.75, Y0 = 0.3;
+function heightMap() { const m = new Float32Array(GX * GY); for (let j = 0; j < GY; j++) for (let i = 0; i < GX; i++) { const x = X0 + i * H0, y = Y0 + j * H0; let z = 1; for (let k = 0; k < 70 && z > 0; k++) { const d = solid(x, y, z); if (d < 0.0015) break; z -= Math.max(d * 0.8, 0.002); } m[j * GX + i] = Math.max(z, 0); } return m; }
+function splat(m, p, n = 700) { const o = m.slice(); for (let i = 0; i <= n; i++) for (let k = 0; k < 64; k++) { const [x, y, z] = p.pos(i / n, k / 64); if (z < 0) continue; const a = (x - X0) / H0, b = (y - Y0) / H0; for (const q of [Math.floor(a), Math.ceil(a)]) for (const r of [Math.floor(b), Math.ceil(b)]) if (q >= 0 && r >= 0 && q < GX && r < GY && o[r * GX + q] < z) o[r * GX + q] = z; } return o; }
+function soften(m, drop, s, side = 9) { // drop, side: 布が下・横へ落ちこめる急さの上限
+  const o = m.slice(); for (let j = GY - 2; j >= 0; j--) for (let i = 0; i < GX; i++) o[j * GX + i] = Math.max(o[j * GX + i], o[(j + 1) * GX + i] - H0 * drop);
+  const mid = Math.round(-X0 / H0); for (let j = 0; j < GY; j++) { for (let i = mid; i < GX - 1; i++) o[j * GX + i + 1] = Math.max(o[j * GX + i + 1], o[j * GX + i] - H0 * side); for (let i = mid; i > 0; i--) o[j * GX + i - 1] = Math.max(o[j * GX + i - 1], o[j * GX + i] - H0 * side); }
+  const R = Math.ceil(s * 2.5), pass = (src, dx, dy) => { const t = new Float32Array(GX * GY); for (let j = 0; j < GY; j++) for (let i = 0; i < GX; i++) { let v = 0, w = 0; for (let k = -R; k <= R; k++) { const g = Math.exp(-k * k / (2 * s * s)); v += src[clamp(j + dy * k, 0, GY - 1) * GX + clamp(i + dx * k, 0, GX - 1)] * g; w += g; } t[j * GX + i] = v / w; } return t; };
+  return pass(pass(o, 1, 0), 0, 1);
+}
+const sample = m => (x, y) => { const a = clamp((x - X0) / H0, 0, GX - 1.001), b = clamp((y - Y0) / H0, 0, GY - 1.001), i = Math.floor(a), j = Math.floor(b), u = a - i, v = b - j, q = j * GX + i; return mix(mix(m[q], m[q + 1], u), mix(m[q + GX], m[q + GX + 1], u), v); };
+
+function tail(map, kind, a, path, sink = () => 0, skew = null) { // path: [x, y, 半分の幅]。skew: 横方向の角度を直接決める（折り返しは斜めになる）
+  const Z = sample(map), acc = [0]; for (let i = 1; i < path.length; i++) acc.push(acc[i - 1] + Math.hypot(path[i][0] - path[i - 1][0], path[i][1] - path[i - 1][1]));
+  const len = acc.at(-1), S = spline(path.map((p, i) => [acc[i] / len, ...p])), b = Math.max(...path.map(p => p[2])), sec = section(a, b);
+  const C = s => { const e = s > 1 ? s - 1 : 0, p = S(s); if (!e) return p; const q = S(0.98); return [p[0] + (p[0] - q[0]) * e / 0.02, p[1] + (p[1] - q[1]) * e / 0.02, p[2]]; };
+  const nor = (x, y) => norm([-(Z(x + 0.02, y) - Z(x - 0.02, y)) / 0.04, -(Z(x, y + 0.02) - Z(x, y - 0.02)) / 0.04, 1]);
+  const pos = (s, u) => { const [n, h] = sec.at(u), c = C(s), p = S(Math.min(1, s + 0.02)), q = S(Math.max(0, Math.min(1, s + 0.02) - 0.04)), l = Math.hypot(p[0] - q[0], p[1] - q[1]) || 1, wx = skew ? Math.cos(skew(s)) : -(p[1] - q[1]) / l, wy = skew ? Math.sin(skew(s)) : (p[0] - q[0]) / l, k = h * c[2] / b, x = c[0] + wx * k, y = c[1] + wy * k, N = nor(x, y), v = h / b;
+    return add([x, y, Z(x, y)], N, a * 0.8 + n + sink(s) + clamp(n / a * 0.5 + 0.5, 0, 1) * (0.006 * noise(v * 1.4, s * 4, kind) - 0.006 * v * v)); };
+  const frame = s => { const c0 = pos(s, 0.0), c1 = pos(s, 0.5), c = c0.map((v, i) => (v + c1[i]) / 2), T = norm(sub(pos(s + 0.01, 0.5), pos(s - 0.01, 0.5))), N = nor(c[0], c[1]); return { T, N, W: norm(cross(N, T)), c }; };
+  return { kind, a, b, pos, frame, sec, len: len * 1.04, end: true, width: s => C(s)[2] };
 }
 
 export function buildScarf(rand) {
-  const ringA = makeRing({ y0: 1.203, tilt: 0.014, phase: 2.55, a: 0.035, b: 0.043, push: -0.038, seed: 1.7, bump: 0.034 });
-  const ringB = makeRing({ y0: 1.132, tilt: 0.016, phase: 3.6, a: 0.037, b: 0.046, push: -0.044, seed: 5.2, under: { outer: (t, y) => ringA.outer(t, y) - 0.045 } });
-  const tail = makeTail(ringB, ringA, { a: 0.026, b0: 0.062, b1: 0.076, y0: 1.2, y1: 0.63, x0: -0.125, x1: -0.18 });
-  const parts = [ringA, ringB, tail];
+  const band = neckBand(), h0 = heightMap();
+  const right = tail(soften(h0, 9, 1.5), 4, 0.028, [[-0.12, 1.08, 0.115], [-0.17, 0.955, 0.122], [-0.245, 0.77, 0.127], [-0.322, 0.585, 0.127]], s => -0.05 * (1 - sstep(0.2, 0.5, s)));
+  const h1 = soften(splat(splat(h0, right, 200), band), 0.7, 3.4, 0.5);
+  const left = tail(h1, 3, 0.031, [[0.03, 1.225, 0.15], [0.1, 1.105, 0.146], [0.182, 0.955, 0.132], [0.25, 0.82, 0.122], [0.31, 0.7, 0.118]], s => -0.085 * (1 - Math.min(1, s / 0.13)) ** 2, s => mix(0.02, 0.3, sstep(0, 0.8, s)));
+  const parts = [band, right, left];
 
-  // 下地のチューブ
-  const V = [], I = [], K = [];
+  // 下地の帯
+  const V = [], I = [], K = [], centers = [];
+  const inset = (p, s, u) => { const c = p.pos(s, u), t = sub(p.pos(s, u + 0.02), p.pos(s, u - 0.02)), f = p.frame(s); let n = norm(cross(t, f.T)); if (dot(n, sub(c, f.c)) < 0) n = n.map(v => -v); return add(c, n, -0.0125); }; // 編み目より少し内側に置いて、はみ出さないようにする
   for (const p of parts) {
-    const nu = 18, ns = p.loop ? 110 : 40, base = V.length, un = p.loop ? ns : ns + 1;
-    for (let i = 0; i < un; i++) for (let j = 0; j < nu; j++) { V.push(p.pos(p.t(i / ns), j / nu)); K.push(p.kind); }
-    const id = (i, j) => base + (p.loop ? i % ns : i) * nu + (j % nu);
-    const c0 = p.pos(p.t(0.3), 0.5), dS = sub(p.pos(p.t(0.301), 0.5), c0), dU = sub(p.pos(p.t(0.3), 0.51), c0), cc = p.loop ? [0, c0[1], 0] : add(c0, [0, 0, -1]);
-    const flip = dot(cross(dS, dU), sub(c0, cc)) < 0;
-    for (let i = 0; i < ns; i++) for (let j = 0; j < nu; j++) {
-      const q = [id(i, j), id(i + 1, j), id(i + 1, j + 1), id(i, j + 1)];
-      if (flip) I.push(q[0], q[2], q[1], q[0], q[3], q[2]); else I.push(q[0], q[1], q[2], q[0], q[2], q[3]);
-    }
-    if (!p.loop) { // 端のふた
-      const c = V.length; V.push(p.frame(1).c); K.push(3);
-      for (let j = 0; j < nu; j++) { const x = id(ns, j), y = id(ns, j + 1); flip ? I.push(c, y, x) : I.push(c, x, y); }
-    }
+    const nu = 18, ns = p.end ? 44 : 120, base = V.length;
+    for (let i = 0; i <= ns; i++) for (let j = 0; j < nu; j++) { V.push(inset(p, i / ns, j / nu)); K.push(p.kind); }
+    const id = (i, j) => base + i * nu + (j % nu), c0 = p.pos(0.5, 0.5), c1 = p.pos(0.5, 0), flip = dot(cross(sub(p.pos(0.501, 0.5), c0), sub(p.pos(0.5, 0.51), c0)), sub(c0, c1)) < 0;
+    for (let i = 0; i < ns; i++) for (let j = 0; j < nu; j++) { const q = [id(i, j), id(i + 1, j), id(i + 1, j + 1), id(i, j + 1)]; if (flip) I.push(q[0], q[2], q[1], q[0], q[3], q[2]); else I.push(q[0], q[1], q[2], q[0], q[2], q[3]); }
+    if (p.end) { const c = V.length; V.push(p.frame(1).c); K.push(p.kind); for (let j = 0; j < nu; j++) { const x = id(ns, j), y = id(ns, j + 1); flip ? I.push(c, y, x) : I.push(c, x, y); } }
+    const m = p.end ? 60 : 160; for (let i = 0; i <= m; i++) for (let k = 0; k <= 8; k++) { const t = 0.29 + k / 8 * 0.42, A = p.pos(i / m, t), B = p.pos(i / m, 1.5 - t); centers.push([...A.map((v, q) => (v + B[q]) / 2), p.a * 0.9]); }
   }
 
   // 編み目。1目 = V字の2本の毛糸
-  const legs = []; // {p, d(長い軸), n, len, rad, ao(畝の谷), bend, kind}
-  const WALE = 0.0222, ROW = 0.0198;
+  const legs = [], WALE = 0.0365, ROW = 0.0315, jit = () => rand() - 0.5;
   for (const p of parts) {
-    const nw = Math.round(p.sec.per / WALE / 4) * 4, nr = Math.round(p.len / ROW), wale = p.sec.per / nw;
-    for (let j = 0; j < nw; j++) {
-      const rib = ((j + 1) % 4) < 2 ? 1 : 0;
-      for (let i = 0; i < nr; i++) {
-        const s = p.t((i + 0.5) / nr), u = (j + 0.5) / nw, e = 0.35 / nr, eu = 0.35 / nw;
-        const c = p.pos(s, u), T = norm(sub(p.pos(p.t((i + 0.5) / nr + e), u), p.pos(p.t((i + 0.5) / nr - e), u)));
-        const Au = sub(p.pos(s, u + eu), p.pos(s, u - eu)), wl = Math.hypot(...Au) / (0.7 / nw) / nw, A = norm(Au);
-        let n = norm(cross(T, A)); const inside = p.loop ? [0, c[1], 0] : p.frame((i + 0.5) / nr).c;
-        // 断面の中心から外向き
-        const cs = p.loop ? (() => { const m = p.pos(s, 0.0), q = p.pos(s, 0.5); return m.map((v, k) => (v + q[k]) / 2); })() : inside;
-        if (dot(n, sub(c, cs)) < 0) n = n.map(v => -v);
-        if (p.loop) { const er = norm([c[0], 0, c[2]]); if (dot(n, er) < -0.45) continue; } else if (n[2] < -0.75) continue;
-        const jit = () => (rand() - 0.5);
-        const lift = (rib ? 0.0045 : -0.0035) + jit() * 0.002;
-        for (const sd of [-1, 1]) {
-          const ang = 0.44 + jit() * 0.12;
-          const d = norm(add(T.map(v => v * Math.cos(ang)), A, sd * Math.sin(ang)));
-          const q = add(add(add(c, A, sd * wl * 0.245), n, lift), T, jit() * 0.002);
-          legs.push({ p: q, d, n, len: ROW * (1.16 + jit() * 0.1), rad: wl * (0.35 + jit() * 0.04), ao: rib ? 1 : 0.7, bend: 0.0042, kind: p.kind });
-        }
+    const nw = Math.round(p.sec.per / WALE / 2) * 2, nr = Math.round(p.len / ROW), e = 0.35 / nr, eu = 0.35 / nw;
+    for (let j = 0; j < nw; j++) for (let i = 0; i < nr; i++) {
+      const s = (i + 0.5) / nr, u = (j + 0.5) / nw, c = p.pos(s, u), Tu = sub(p.pos(s + e, u), p.pos(s - e, u)), row = clamp(Math.hypot(...Tu) / 0.7, ROW * 0.9, ROW * 1.7), T = norm(Tu), Au = sub(p.pos(s, u + eu), p.pos(s, u - eu)), f = p.frame(s);
+      let n = norm(cross(T, Au)); const A = norm(add(Au, T, -dot(Au, T))), wl = Math.abs(dot(Au, A)) / 0.7; if (dot(n, sub(c, f.c)) < 0) n = n.map(v => -v);
+      if (dot(n, f.N) < -0.88) continue; // 体に接する側は見えない
+      const lift = jit() * 0.003, big = 1 + jit() * 0.1;
+      for (const sd of [-1, 1]) {
+        const ang = 0.39 + jit() * 0.11, d = norm(add(T.map(v => v * Math.cos(ang)), A, sd * Math.sin(ang)));
+        legs.push({ p: add(add(add(c, A, sd * wl * 0.235), n, lift), T, jit() * 0.003), d, n, len: row * (1.06 + jit() * 0.08), rad: clamp(wl, WALE * 0.8, WALE * 1.5) * (0.268 + jit() * 0.03) * big, ao: p.kind === 4 ? mix(0.62, 1, sstep(0.3, 0.5, s)) : 1, bend: 0.0085, kind: p.kind });
       }
     }
-  }
-  // 房（フリンジ）
-  const f = tail.frame(1.0), w = tail.width(1);
-  const NT = 8;
-  for (let k = 0; k < NT; k++) {
-    const x = ((k + 0.5) / NT * 2 - 1) * (w - 0.008), base = add(add(f.c, f.W, x), f.T, -0.002);
-    legs.push({ p: add(base, f.T, 0.006), d: f.W, n: f.N, len: 0.0105, rad: 0.0085, ao: 1, bend: 0.0, kind: 3 });
-    const TL = 0.04 + rand() * 0.012, sw = (rand() - 0.5) * 0.22; // 房ごとに、長さと向きを変える
-    for (let m = 0; m < 9; m++) {
-      const j = () => rand() - 0.5, L = TL + rand() * 0.007;
-      const d = norm(add(add(f.T, f.W, j() * 0.3 + x * 0.7 + sw), f.N, j() * 0.36 - 0.02));
-      const o = add(add(base, f.W, j() * 0.011), f.N, j() * 0.018);
-      legs.push({ p: add(o, d, L + 0.004), d, n: f.N, len: L, rad: 0.0032, ao: 0.95, bend: j() * 0.012, kind: 3 });
+    if (p.end) { // 編み終わりのふち: 端の厚みを包む、太めの1段
+      const w = p.width(1), m = Math.round(w * 2 / 0.027), edge = v => { const u = 0.25 + v * 0.5, A = p.pos(1, u), B = p.pos(1, 1.5 - u); return A.map((k, q) => (k + B[q]) / 2); }, f = p.frame(1);
+      for (let i = 0; i < m; i++) { const a = edge(0.04 + 0.92 * i / m), b = edge(0.04 + 0.92 * (i + 1) / m), d = sub(b, a), l = Math.hypot(...d); legs.push({ p: add(add(a, d, 0.5), f.T, 0.002), d: norm(add(norm(d), f.N, 0.38 + jit() * 0.12)), n: norm(add(f.N, f.T, 0.8)), len: l * 0.95, rad: p.a * 0.56, ao: 1, bend: 0.002, kind: p.kind }); }
     }
   }
-  return { V, I, K, legs, centers: parts.flatMap(p => p.centers()) };
+  return { V, I, K, legs, centers };
 }
