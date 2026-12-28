@@ -1,0 +1,12 @@
+{
+  "name": "fuwa",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "bake": "node tools/bake.mjs",
+    "build": "node tools/build.mjs",
+    "shot": "node tools/shot.mjs"
+  },
+  "dependencies": { "three": "0.185.0" },
+  "devDependencies": { "esbuild": "0.28.2" }
+}

@@ -1,0 +1,78 @@
+// ふわ本体。createFuwa() が THREE.Group と、毎フレーム呼ぶ update() を返す。
+import * as THREE from 'three';
+import * as S from './shaders.js';
+import { unpack, buildStrands, furTexture, TEX_W, FUR } from './data.js';
+import { faceQ, EYE, CHEEK, BONE, MOUTH } from './dims.js';
+import { makeRig } from './rig.js';
+
+// 口の線は、はしほど細く
+function taper(geo, c, n, m) { const p = geo.attributes.position, q = new THREE.Vector3(), v = new THREE.Vector3(); for (let i = 0; i <= n; i++) { c.getPointAt(i / n, q); const k = 1 - 0.26 * Math.pow(Math.abs(i / n * 2 - 1), 4); for (let j = 0; j <= m; j++) { const a = i * (m + 1) + j; v.fromBufferAttribute(p, a).sub(q).multiplyScalar(k).add(q); p.setXYZ(a, v.x, v.y, v.z); } } return geo; }
+
+export function createFuwa(bytes, meta, U) {
+  const g = unpack(bytes, meta), rig = makeRig(), group = new THREE.Group(), shadow = new THREE.Group();
+  group.add(rig.root);
+  Object.assign(U, { uBones: { value: rig.mats } });
+  const tex = new THREE.DataTexture(furTexture(), 512, 512); tex.wrapS = tex.wrapT = THREE.RepeatWrapping; tex.minFilter = THREE.LinearMipmapLinearFilter; tex.magFilter = THREE.LinearFilter; tex.generateMipmaps = true; tex.anisotropy = 4; tex.needsUpdate = true;
+  const V3 = a => ({ value: new THREE.Vector3(...a) }), F = v => ({ value: v });
+  const mat = (vs, fs, u = {}, o = {}) => new THREE.RawShaderMaterial({ glslVersion: THREE.GLSL3, vertexShader: vs, fragmentShader: fs, uniforms: { ...U, uTex: { value: tex }, ...u }, ...o });
+  const smat = (vs, u = {}, o = {}) => mat(vs, S.depthFrag, u, { defines: { SHADOW: 1 }, side: THREE.DoubleSide, ...o });
+  const put = (parent, geo, m) => { const x = new THREE.Mesh(geo, m); x.frustumCulled = false; parent.add(x); return x; };
+  const attr = (a, n, norm) => new THREE.BufferAttribute(a, n, norm);
+
+  // 地肌（体・コート・マフラーの下地）
+  const base = { position: attr(g.pos, 3), normal: attr(g.nor, 3), bent: attr(g.bent, 3), ao: attr(g.ao, 1), len: attr(g.len, 1), bi: attr(g.bi, 4), bw: attr(g.bw, 4, true) };
+  const idx = attr(g.idx, 1), sub = ([s, n]) => { const x = new THREE.BufferGeometry(); for (const k in base) x.setAttribute(k, base[k]); x.setIndex(idx); x.setDrawRange(s, n); return x; };
+  const skins = [['body', 0, 7.0, 0.84], ['coat', 1, 8.0, 0.92], ['scarf', 2, 5, 0.45]].map(([k, i, sc, b]) => {
+    const geo = sub(meta.ranges[k]), m = mat(S.skinVert, S.skinFrag, { uAlb: V3(FUR[i].col), uTexScale: F(sc), uBase: F(b), uPuff: F(0) }, { side: k === 'coat' ? THREE.DoubleSide : THREE.FrontSide });
+    put(shadow, geo, smat(S.skinVert, { uPuff: F(k === 'scarf' ? 0 : 0.35) }));
+    return put(group, geo, m);
+  });
+
+  // 編み糸
+  { const nl = 7, na = 7, p = [], ix = []; for (let i = 0; i <= nl; i++) for (let j = 0; j < na; j++) p.push((j / (na - 1) - 0.5) * 4.7, Math.sin((i / nl - 0.5) * Math.PI) * 0.995, 0);
+    for (let i = 0; i < nl; i++) for (let j = 0; j < na - 1; j++) { const a = i * na + j; ix.push(a, a + na, a + 1, a + 1, a + na, a + na + 1); }
+    const y = new THREE.InstancedBufferGeometry(); y.setAttribute('position', new THREE.Float32BufferAttribute(p, 3)); y.setIndex(ix); const I = (a, n, q) => new THREE.InstancedBufferAttribute(a, n, q);
+    y.setAttribute('iPos', I(g.lPos, 3)); y.setAttribute('iDir', I(g.lDir, 3, true)); y.setAttribute('iNor', I(g.lNor, 3, true)); y.setAttribute('iBent', I(g.lBent, 3, true)); y.setAttribute('iSize', I(g.lSize, 4)); y.setAttribute('bi', I(g.lBi, 4)); y.setAttribute('bw', I(g.lBw, 4, true)); y.instanceCount = g.lPos.length / 3;
+    put(group, y, mat(S.yarnVert, S.yarnFrag, { uAlb: V3(FUR[2].col) }, { side: THREE.DoubleSide })); put(shadow, y, smat(S.yarnVert)); }
+
+  // 顔
+  { const f = new THREE.BufferGeometry(), n = g.fPos.length / 3, q = new Float32Array(n); for (let i = 0; i < n; i++) q[i] = faceQ(g.fPos[i * 3], g.fPos[i * 3 + 1]);
+    f.setAttribute('position', attr(g.fPos, 3)); f.setAttribute('normal', attr(g.fNor, 3, true)); f.setAttribute('bent', attr(g.fBent, 3, true)); f.setAttribute('ao', attr(g.fAo, 1, true)); f.setAttribute('q', attr(q, 1)); f.setIndex(attr(g.fIdx, 1));
+    put(group, f, mat(S.faceVert, S.faceFrag, { uBone: F(BONE.head), uAlb: V3([0.81, 0.665, 0.485]), uBlush: V3([0.83, 0.42, 0.34]), uCheek: V3([CHEEK.x, CHEEK.y, 0.082]), uEye: { value: new THREE.Vector4(EYE.x, EYE.y, EYE.r, 0) } }, { side: THREE.DoubleSide })); }
+
+  // 目・口・ボタン（1つの骨に固定される小物）
+  const rigid = (geo, b, w) => { const n = geo.attributes.position.count, B = new Uint8Array(n * 4), W = new Uint8Array(n * 4); for (let i = 0; i < n; i++) { B.set(b, i * 4); W.set(w, i * 4); } geo.setAttribute('bi', attr(B, 4)); geo.setAttribute('bw', attr(W, 4, true)); return geo; };
+  const camR = V3([1, 0, 0]), camU = V3([0, 1, 0]), head = [[BONE.head, 0, 0, 0], [255, 0, 0, 0]], Zp = new THREE.Vector3(0, 0, 1);
+  for (const e of meta.eyes) { const m = put(group, rigid(new THREE.SphereGeometry(1, 48, 32), ...head), mat(S.propVert, S.eyeFrag, { uCamR: camR, uCamU: camU })); const n = new THREE.Vector3(...e.n); m.position.set(e.x, e.y, e.z).addScaledVector(n, 0.002); m.quaternion.setFromUnitVectors(Zp, n); m.scale.set(EYE.r / Math.max(0.7, n.z), EYE.r, EYE.r * 0.52); }
+  { const c = new THREE.CatmullRomCurve3(meta.mouth.map(p => new THREE.Vector3(...p))), mm = mat(S.propVert, S.mouthFrag); put(group, rigid(taper(new THREE.TubeGeometry(c, 48, MOUTH.r, 10), c, 48, 10), ...head), mm); for (const e of [0, 1]) { const s = put(group, rigid(new THREE.SphereGeometry(MOUTH.r * 0.74, 14, 10), ...head), mm); s.position.copy(c.getPoint(e)); } }
+  { const pr = [[0, 0.16], [0.5, 0.17], [0.62, 0.2], [0.7, 0.33], [0.82, 0.37], [0.94, 0.3], [1, 0.12], [0.97, -0.1], [0.9, -0.2]].map(p => new THREE.Vector2(...p)), geo = new THREE.LatheGeometry(new THREE.SplineCurve(pr).getPoints(28), 48).rotateX(Math.PI / 2);
+    geo.computeVertexNormals();
+    for (const b of meta.buttons) { const G2 = rigid(geo.clone(), b.b, b.w), n = new THREE.Vector3(...b.n), m = put(group, G2, mat(S.propVert, S.buttonFrag, { uAlb: V3([0.52, 0.30, 0.155]) }, { side: THREE.DoubleSide })), s = put(shadow, G2, smat(S.propVert)); m.position.set(...b.p).addScaledVector(n, 0.0125); m.quaternion.setFromUnitVectors(Zp, n); m.scale.setScalar(b.r); s.position.copy(m.position); s.quaternion.copy(m.quaternion); s.scale.copy(m.scale); } }
+
+  // ---- 毛
+  const st = buildStrands(g), dt = new THREE.DataTexture(st.tex, TEX_W, st.rows, THREE.RGBAFormat, THREE.FloatType); dt.needsUpdate = true;
+  const ids = new Float32Array(st.n), idA = new THREE.InstancedBufferAttribute(ids, 1).setUsage(THREE.DynamicDrawUsage), sids = Float32Array.from({ length: st.n }, (_, i) => i);
+  const strip = seg => { const p = [], ix = []; for (let i = 0; i < seg; i++) { const t = i / seg; p.push(-1, t, 0, 1, t, 0); } p.push(0, 1, 0); for (let i = 0; i < seg - 1; i++) { const a = i * 2; ix.push(a, a + 1, a + 2, a + 1, a + 3, a + 2); } const e = (seg - 1) * 2; ix.push(e, e + 1, e + 2); return [new THREE.Float32BufferAttribute(p, 3), ix]; };
+  const furGeo = (seg, a) => { const G = new THREE.InstancedBufferGeometry(), [p, ix] = strip(seg); G.setAttribute('position', p); G.setIndex(ix); G.setAttribute('aId', a); return G; };
+  const fu = { uData: { value: dt }, uW: F(TEX_W), uWidth: F(1), uMinPx: F(0.36), uRoot: F(0.7), uSpec: F(0.05), uRim: F(0.42), uTrans: F(0.12), uLenMul: F(1) };
+  const fur = put(group, furGeo(5, idA), mat(S.furVert, S.furFrag, fu, { side: THREE.DoubleSide }));
+  const furS = put(shadow, furGeo(3, new THREE.InstancedBufferAttribute(sids, 1)), smat(S.furVert, { ...fu, uWidth: F(1.7) }));
+
+  const C = new THREE.Vector3(), M = new THREE.Matrix4(), cl = new Float32Array(rig.bones.length * 3);
+  const stats = { total: st.n, chosen: 0, drawn: 0 };
+  return {
+    group, shadow, rig, stats, fu, skins, fur, furS,
+    // chosen = 距離で決めた本数。裏側に隠れて見えない毛は、ここで1本ずつ外す
+    cull(camera, chosen) {
+      chosen = Math.min(st.n, Math.round(chosen));
+      rig.mats.forEach((m, b) => { C.copy(camera.position).applyMatrix4(M.copy(m).invert()); cl.set([C.x, C.y, C.z], b * 3); });
+      let k = 0; const c = st.cull;
+      for (let i = 0, o = 0; i < chosen; i++, o += 6) { const b = st.bone[i] * 3, x = cl[b] - c[o], y = cl[b + 1] - c[o + 1], z = cl[b + 2] - c[o + 2], d = x * c[o + 3] + y * c[o + 4] + z * c[o + 5]; if (d > 0 || d * d < 0.09 * (x * x + y * y + z * z)) ids[k++] = i; }
+      idA.clearUpdateRanges(); idA.addUpdateRange(0, k); idA.needsUpdate = true; fur.geometry.instanceCount = k;
+      stats.chosen = chosen; stats.drawn = k;
+      // 本数を減らした分だけ太くして、見た目の密度を保つ
+      fu.uWidth.value = Math.pow(st.n / chosen, 0.62); furS.geometry.instanceCount = Math.min(chosen, 42000); furS.material.uniforms.uWidth.value = 1.7 * Math.pow(st.n / Math.min(chosen, 42000), 0.3);
+      camR.value.setFromMatrixColumn(camera.matrixWorld, 0); camU.value.setFromMatrixColumn(camera.matrixWorld, 1);
+    },
+  };
+}

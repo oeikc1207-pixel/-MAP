@@ -1,0 +1,254 @@
+// 描画の中身。毛・地肌・編み糸・顔が、同じ光の計算（COMMON）を共有する。
+import { BONES } from './dims.js';
+
+export const NB = BONES.length;
+
+const COMMON = /* glsl */`
+precision highp float; precision highp int; precision highp sampler2D;
+uniform mat4 viewMatrix, projectionMatrix;
+uniform vec3 uCam, uKeyDir, uKeyCol, uSH[9];
+uniform mat3 uEnvRot;
+uniform mat4 uShadowMat;
+uniform sampler2D uShadow;
+uniform float uShadowSoft, uShadowBias, uShadowAmt, uFrame;
+
+float hash1(vec2 p){ vec3 q=fract(vec3(p.xyx)*.1031); q+=dot(q,q.yzx+33.33); return fract((q.x+q.y)*q.z); }
+
+// まわりの白いスタジオから来る、やわらかい光
+vec3 ambient(vec3 n){
+  n=uEnvRot*n;
+  return max(vec3(0.), uSH[0]+uSH[1]*n.y+uSH[2]*n.z+uSH[3]*n.x+uSH[4]*(n.x*n.y)+uSH[5]*(n.y*n.z)+uSH[6]*(3.*n.z*n.z-1.)+uSH[7]*(n.x*n.z)+uSH[8]*(n.x*n.x-n.y*n.y));
+}
+// ふさがれた所は、黒くではなく「毛の色が濃くなる」方向に暗くする（毛どうしの照り返し）
+vec3 bounceAO(float ao, vec3 a){
+  ao=mix(.10,1.,clamp(ao,0.,1.));
+  vec3 x=2.0404*a-.3324, y=-4.7951*a+.6417, z=2.7552*a+.6903;
+  return pow(max(vec3(ao), ((ao*x+y)*ao+z)*ao), vec3(.88,1.,1.2));   // 影は少しあたたかい色に
+}
+float unpackD(vec4 c){ return c.r; }
+float shadowAt(vec3 wp, float rnd, int taps, float soft, float bias){
+  vec4 s=uShadowMat*vec4(wp,1.); vec3 c=s.xyz*.5+.5;
+  if(c.x<.01||c.x>.99||c.y<.01||c.y>.99) return 1.;
+  float a=rnd*6.2831853, sum=0.;
+  for(int i=0;i<taps;i++){ float r=sqrt((float(i)+.5)/float(taps))*soft; float t=a+float(i)*2.399963; float d=unpackD(texture(uShadow, c.xy+vec2(cos(t),sin(t))*r)); sum+=smoothstep(0.,.006, d-c.z+bias+.003); }
+  return mix(1., sum/float(taps), uShadowAmt);
+}
+float wrapL(float d, float w){ return max(0.,(d+w)/((1.+w)*(1.+w*.5))); }
+`;
+
+const SKIN = /* glsl */`
+uniform mat4 uBones[${NB}];
+mat4 skinM(vec4 bi, vec4 bw){ return uBones[int(bi.x+.5)]*bw.x+uBones[int(bi.y+.5)]*bw.y+uBones[int(bi.z+.5)]*bw.z+uBones[int(bi.w+.5)]*bw.w; }
+`;
+
+// ===== 毛
+export const furVert = /* glsl */`${COMMON}${SKIN}
+in vec3 position; in float aId;
+uniform sampler2D uData; uniform float uW, uWidth, uPix, uMinPx, uRoot, uSpec, uRim, uTrans, uLenMul, uFlat;
+#ifdef SHADOW
+#else
+centroid out vec3 vCol; centroid out float vSide;
+#endif
+vec4 D(int k){ int i=int(aId+.5)*7+k; int w=int(uW); return texelFetch(uData, ivec2(i%w, i/w), 0); }
+void main(){
+  vec4 d0=D(0), d1=D(1), d2=D(2), d3=D(3), d4=D(4), d5=D(5), d6=D(6);
+  float ib=d5.w; vec4 bi=vec4(mod(ib,32.), mod(floor(ib/32.),32.), mod(floor(ib/1024.),32.), floor(ib/32768.));
+  mat4 M=skinM(bi, vec4(d6.xyz, max(0.,1.-d6.x-d6.y-d6.z)));
+  float t=position.y, side=position.x, seed=d0.w;
+  vec3 N=normalize(mat3(M)*d1.xyz), P=(M*vec4(d0.xyz,1.)).xyz, C=mat3(M)*d3.xyz*uLenMul, E=mat3(M)*d2.xyz*uLenMul;
+  // 根元→制御点→毛先の曲線に、細かいちぢれを足す
+  float ph=seed*61.7, amp=d1.w*uLenMul*(.045+.05*fract(seed*7.3))*(d4.w>.5?1.25:1.);
+  vec3 A=normalize(cross(N, E+vec3(.001,.002,.003))), B=normalize(cross(A,E));
+  float wv=d4.w>.5?9.:6.;
+  vec3 p=P+2.*t*(1.-t)*C+t*t*E+(A*sin(wv*t+ph)+B*cos(wv*.8*t+ph*1.7))*amp*t;
+  vec3 T=normalize(2.*(1.-2.*t)*C+2.*t*E+(A*cos(wv*t+ph)*wv-B*sin(wv*.8*t+ph*1.7)*wv*.8)*amp*t);
+#ifdef SHADOW
+  vec3 S=normalize(cross(T,uKeyDir)+vec3(1e-4)); p+=S*side*d2.w*uWidth*(1.-t*t*.85);
+  gl_Position=projectionMatrix*viewMatrix*vec4(p,1.);
+#else
+  vec3 V=uCam-p; float dist=length(V); V/=dist;
+  vec3 S=normalize(cross(T,V)+vec3(1e-4,2e-4,1e-4));
+  float w=d2.w*uWidth*(1.-pow(t,2.2)*.9); w=max(w, uPix*dist*uMinPx*(1.-.7*t));
+  vec3 q=p+S*side*w;
+  gl_Position=projectionMatrix*viewMatrix*vec4(q,1.);
+  // ---- 光
+  vec3 L=uKeyDir, alb=d4.rgb; float ao=d3.w; vec3 bent=normalize(mat3(M)*(d5.xyz+d1.xyz*.02));
+  float occ=mix(uRoot,1.,smoothstep(0.,.95,pow(t,.75)));           // 毛の根元ほど暗い
+  float sh=shadowAt(p+N*.012, fract(seed*13.7+uFrame*.618), 7, uShadowSoft, uShadowBias);
+  vec3 Ns=normalize(N+ (cross(cross(T,L),T))*.38 + E/d1.w*.12);     // 毛並みで向きが少しばらつく
+  sh=mix(sh,1.,.5*smoothstep(.17,.08,d0.y));                          // 足元はすそで真っ暗になるので、床の照り返しを足す
+  float dif=wrapL(dot(Ns,L),.42);
+  float kk=sqrt(max(0.,1.-dot(T,L)*dot(T,L)));
+  vec3 H=normalize(L+V); float th=dot(T,H), sp=pow(max(0.,1.-th*th),18.);
+  float nv=max(0.,dot(N,V)), rim=pow(clamp(1.-nv,0.,1.),3.);
+  vec3 key=uKeyCol*dif*mix(1.,kk*1.2,.28)*sh;
+  vec3 amb=ambient(normalize(mix(N,bent,.6)+E/d1.w*.15))*bounceAO(ao,alb);
+  vec3 c=alb*(key*bounceAO(mix(1.,ao,.5),alb)+amb)*bounceAO(occ,min(alb*1.04,vec3(.97)));
+  c+=mix(alb,vec3(dot(alb,vec3(.4))),.45)*ambient(-V)*rim*uRim*(d4.w==1.?.35:1.)*smoothstep(.15,.9,t)*mix(.4,1.,ao);    // 縁の毛が後ろの光を透かす
+  c+=alb*uKeyCol*pow(max(0.,dot(-V,L)),2.)*uTrans*t*sh;
+  c+=uKeyCol*sp*uSpec*sh*smoothstep(.2,.8,t)*mix(alb,vec3(1.),.5);
+  if(d4.w==1.) c*=1.-.16*rim*smoothstep(.0,.6,t);                       // 白いコートのふちを、背景から少し浮かせる
+  vCol=c; vSide=side;
+#endif
+}`;
+export const furFrag = /* glsl */`precision highp float;
+centroid in vec3 vCol; centroid in float vSide; out vec4 o;
+void main(){ o=vec4(max(vCol,0.)*(1.03-.16*vSide*vSide),1.); }`;
+export const depthFrag = /* glsl */`precision highp float; out vec4 o;
+void main(){ o=vec4(1.); }`;
+
+// ===== 地肌（毛の下の面）。毛の模様を描いて、すき間を目立たせない
+export const skinVert = /* glsl */`${COMMON}${SKIN}
+in vec3 position, normal, bent; in vec4 bi, bw; in float ao, len;
+uniform float uPuff;
+#ifndef SHADOW
+centroid out vec3 vP,vN,vB,vW; centroid out float vAo,vLen;
+#endif
+void main(){ mat4 M=skinM(bi,bw); vec4 w=M*vec4(position+normal*len*uPuff,1.);
+#ifndef SHADOW
+  vP=position; vW=w.xyz; vN=mat3(M)*normal; vB=mat3(M)*bent; vAo=ao; vLen=len;
+#endif
+  gl_Position=projectionMatrix*viewMatrix*w; }`;
+export const skinFrag = /* glsl */`${COMMON}
+centroid in vec3 vP,vN,vB,vW; centroid in float vAo,vLen; out vec4 o;
+uniform sampler2D uTex; uniform vec3 uAlb; uniform float uTexScale, uBase;
+void main(){
+  vec3 N=normalize(vN); if(!gl_FrontFacing) N=-N;
+  vec3 b=pow(abs(N),vec3(5.)); b/=b.x+b.y+b.z;
+  vec3 q=vP*uTexScale;
+  vec2 t=texture(uTex,q.zy).rg*b.x+texture(uTex,q.xz+.37).rg*b.y+texture(uTex,q.xy+.11).rg*b.z;
+  vec2 t2=texture(uTex,q.zy*.43+.2).rg*b.x+texture(uTex,q.xz*.43).rg*b.y+texture(uTex,q.xy*.43+.6).rg*b.z;
+  float f=t.r*.7+t2.r*.3;
+  vec3 alb=uAlb*mix(.86,1.1,t.g);
+  float occ=mix(uBase*.55,min(1.,uBase*1.5),f);
+  float sh=shadowAt(vW+N*.012, hash1(gl_FragCoord.xy+uFrame*17.), 7, uShadowSoft, uShadowBias);
+  vec3 c=alb*(uKeyCol*wrapL(dot(N,uKeyDir),.42)*sh+ambient(normalize(N+vB*.8))*bounceAO(vAo,alb))*bounceAO(occ,alb);
+  o=vec4(c,1.);
+}`;
+
+// ===== 編み糸
+export const yarnVert = /* glsl */`${COMMON}${SKIN}
+in vec3 position; in vec3 iPos,iDir,iNor,iBent; in vec4 iSize, bi, bw;
+#ifndef SHADOW
+centroid out vec3 vN,vW,vB,vD; centroid out vec2 vU; centroid out float vAo, vRnd;
+#endif
+void main(){
+  mat4 M=skinM(bi,bw); float s=position.y, a=position.x;
+  vec3 D=normalize(iDir), N=normalize(iNor-D*dot(iNor,D)), S=cross(D,N);
+  float r=iSize.y*pow(max(0.,1.-pow(abs(s),2.6)),.55), dr=-s*iSize.y/iSize.x*.75;
+  vec3 rad=N*cos(a)+S*sin(a);
+  vec3 p=iPos+D*iSize.x*s+N*iSize.z*(1.-s*s*1.6)+rad*r;
+  vec4 w=M*vec4(p,1.);
+#ifndef SHADOW
+  vN=mat3(M)*normalize(rad-D*dr*2.+D*s*iSize.z/iSize.x*1.5); vD=mat3(M)*D; vB=mat3(M)*iBent; vW=w.xyz; vU=vec2(a,s*iSize.x); vAo=iSize.w; vRnd=fract(sin(dot(iPos,vec3(127.1,311.7,74.7)))*43758.5);
+#endif
+  gl_Position=projectionMatrix*viewMatrix*w; }`;
+export const yarnFrag = /* glsl */`${COMMON}
+centroid in vec3 vN,vW,vB,vD; centroid in vec2 vU; centroid in float vAo,vRnd; out vec4 o; uniform vec3 uAlb; uniform sampler2D uTex;
+void main(){
+  vec3 N=normalize(vN), D=normalize(vD); if(dot(N,uCam-vW)<0.) N=-N; vec3 S=cross(D,N);
+  // 糸のより（ねじれ）と細かい繊維
+  float tw=vU.x*1.5+vU.y*330.; float ply=sin(tw), pc=cos(tw);
+  vec2 fb=texture(uTex, vec2(vU.x*.05+vU.y*3.2, vU.y*2.4)+vRnd*vec2(1.,3.7),-1.).rg;   // 糸に沿った細い繊維
+  N=normalize(N+S*pc*.24+D*pc*.12+S*(fb.r-.45)*.9+D*(fb.g-.5)*.35);
+  vec3 alb=uAlb*(.95+.1*vRnd)*mix(.76,1.16,fb.r)*mix(.95,1.04,fb.g);
+  float occ=vAo*mix(.7,1.,smoothstep(0.,.75,cos(vU.x)*.5+.5))*mix(.78,1.,smoothstep(-1.,.3,ply));
+  float sh=shadowAt(vW+N*.012, hash1(gl_FragCoord.xy+uFrame*17.), 7, uShadowSoft, uShadowBias);
+  vec3 V=normalize(uCam-vW); float rim=pow(clamp(1.-dot(N,V),0.,1.),3.);
+  vec3 c=alb*(uKeyCol*wrapL(dot(N,uKeyDir),.6)*sh*bounceAO(mix(1.,occ,.5),alb)+ambient(normalize(N+vB*.7))*bounceAO(occ,alb));
+  c+=alb*rim*.16*occ;
+  o=vec4(c,1.);
+}`;
+
+// ===== 顔（艶消し）
+export const faceVert = /* glsl */`${COMMON}${SKIN}
+in vec3 position, normal, bent; in float ao, q; uniform float uBone;
+centroid out vec3 vP,vN,vB,vW; centroid out float vAo,vQ; out vec3 vF;
+void main(){ mat4 M=uBones[int(uBone+.5)]; vF=mat3(M)*vec3(0.,.05,1.); vec4 w=M*vec4(position,1.); vP=position; vW=w.xyz; vN=mat3(M)*normal; vB=mat3(M)*bent; vAo=ao; vQ=q; gl_Position=projectionMatrix*viewMatrix*w; }`;
+export const faceFrag = /* glsl */`${COMMON}
+centroid in vec3 vP,vN,vB,vW; centroid in float vAo,vQ; in vec3 vF; out vec4 o;
+uniform vec3 uAlb, uBlush, uCheek; uniform vec4 uEye; uniform sampler2D uTex;
+void main(){
+  vec3 N=normalize(vN);
+  vec2 n=texture(uTex,vP.xy*5.).rg-.5; N=normalize(N+vec3(n*.03,0.));
+  vec2 d=vec2(abs(vP.x)-uCheek.x, vP.y-uCheek.y)/vec2(1.12,.95);
+  float r2=dot(d,d)/(uCheek.z*uCheek.z), bl=exp(-r2*1.05)*.80;                  // ぼんやり広がるほっぺ
+  vec3 alb=mix(uAlb, uBlush, bl); float mo=texture(uTex,vP.xy*.9+.3).g*.6+texture(uTex,vP.xy*2.3).g*.4; alb*=mix(vec3(.972,.965,.955),vec3(1.022,1.02,1.015),mo);
+  float e=length((vec2(abs(vP.x),vP.y)-uEye.xy)/uEye.z);
+  float occ=pow(vAo,.5)*mix(.7,1.,smoothstep(.95,1.4,e));
+  float sh=shadowAt(vW+N*.01, hash1(gl_FragCoord.xy+uFrame*17.), 10, uShadowSoft*1.25, uShadowBias);
+  N=normalize(mix(N,vF,.26));                                       // 平らめの、艶消しの肌に
+  float nl=dot(N,uKeyDir);
+  vec3 key=uKeyCol*vec3(wrapL(nl,.5),wrapL(nl,.4),wrapL(nl,.34))*mix(vec3(sh),vec3(1.,sh,sh),.06);   // 肌の内側に少し光がまわる
+  vec3 c=alb*(key+ambient(normalize(N+vB*.6))*bounceAO(occ,alb));
+  float un=(texture(uTex,vP.xy*1.7).r-.45)*.05;
+  c*=mix(vec3(.42,.265,.165),vec3(1.),smoothstep(.985,.90,vQ+un));   // 毛との境目の、細い茶色の線
+  o=vec4(c,1.);
+}`;
+
+// ===== 目・口・ボタン
+export const propVert = /* glsl */`${COMMON}${SKIN}
+in vec3 position, normal; in vec4 bi,bw; uniform mat4 modelMatrix;
+#ifndef SHADOW
+centroid out vec3 vN,vW,vL; centroid out vec3 vS;
+#endif
+void main(){ mat4 M=skinM(bi,bw)*modelMatrix; vec4 w=M*vec4(position,1.);
+#ifndef SHADOW
+  vN=mat3(M)*normal; vW=w.xyz; vL=position; vS=normalize(M[0].xyz)*position.x+normalize(M[1].xyz)*position.y+normalize(M[2].xyz)*position.z;
+#endif
+  gl_Position=projectionMatrix*viewMatrix*w; }`;
+export const eyeFrag = /* glsl */`${COMMON}
+centroid in vec3 vN,vW,vL,vS; out vec4 o; uniform vec3 uCamR,uCamU;
+void main(){
+  vec3 N=normalize(vS), V=normalize(uCam-vW), R=reflect(-V,N); float nv=max(0.,dot(N,V));
+  float F=.012+.10*pow(clamp(1.-nv,0.,1.),5.);
+  vec3 F0=cross(uCamU,uCamR); // 手前
+  vec3 r=vec3(dot(R,uCamR),dot(R,uCamU),dot(R,-F0)); r.z=abs(r.z)<1e-4?1e-4:r.z;
+  // 右上の、やわらかい窓あかり
+  vec2 h=vec2(dot(N,uCamR),dot(N,uCamU));
+  vec2 k=(mat2(.8,.6,-.6,.8)*(h-vec2(.36,.42)))/vec2(.27,.21); float win=smoothstep(1.2,.25,length(k));
+  vec3 c=vec3(.0052,.0045,.0042)+win*vec3(.80,.80,.78)*mix(.35,1.,smoothstep(-.9,.9,k.y+k.x*.4));
+  c+=ambient(R)*F*.55*smoothstep(-.7,.6,r.y);
+  o=vec4(c,1.);
+}`;
+export const mouthFrag = /* glsl */`${COMMON}
+centroid in vec3 vN,vW,vL; out vec4 o;
+void main(){ vec3 N=normalize(vN), a=vec3(.052,.030,.021); o=vec4(a*(uKeyCol*wrapL(dot(N,uKeyDir),.3)+ambient(N)),1.); }`;
+export const buttonFrag = /* glsl */`${COMMON}
+centroid in vec3 vN,vW,vL; out vec4 o; uniform vec3 uAlb; uniform sampler2D uTex;
+void main(){
+  vec3 N=normalize(vN),V=normalize(uCam-vW),H=normalize(V+uKeyDir);
+  float gr=texture(uTex,vec2(vL.x*.5+.2,vL.y*.09)).r; vec3 alb=uAlb*mix(.82,1.12,gr);
+  vec2 h=abs(vL.xy)-.2; float hole=smoothstep(.135,.095,length(h)); float rr=length(vL.xy);
+  float occ=(1.-.85*hole)*mix(1.,.72,smoothstep(.07,.0,abs(rr-.68)));
+  float sh=shadowAt(vW+N*.012,hash1(gl_FragCoord.xy+uFrame*17.),7,uShadowSoft,uShadowBias);
+  vec3 c=alb*(uKeyCol*wrapL(dot(N,uKeyDir),.2)*sh+ambient(N))*bounceAO(occ,alb);
+  c+=uKeyCol*sh*pow(max(0.,dot(N,H)),60.)*.16*(1.-hole)+ambient(reflect(-V,N))*(.012+.10*pow(clamp(1.-dot(N,V),0.,1.),5.))*(1.-hole);
+  o=vec4(c,1.);
+}`;
+
+// ===== 床。背景と同じ色に、影だけ落とす
+export const groundVert = /* glsl */`${COMMON}
+in vec3 position; centroid out vec3 vW; void main(){ vW=vec3(position.x,0.,position.y); gl_Position=projectionMatrix*viewMatrix*vec4(vW,1.); }`;
+export const groundFrag = /* glsl */`${COMMON}
+centroid in vec3 vW; out vec4 o; uniform vec3 uBg; uniform vec2 uShift; uniform sampler2D uAO; uniform float uGroundKey;
+void main(){
+  vec2 u=(vW.xz+uShift)/3.+.5; float ao=texture(uAO,u).r, a2=texture(uAO,vW.xz/3.+.5).g;
+  float m=smoothstep(1.5,.9,length(vW.xz));
+  ao=mix(1.,ao,m);
+  float sh=shadowAt(vW,hash1(gl_FragCoord.xy+uFrame*17.),24,uShadowSoft*5.5,.004);
+  float s=mix(1.,sh,uGroundKey*smoothstep(1.7,.3,length(vW.xz)));
+  float dk=1.-.15*pow(1.-ao,2.2)-.42*smoothstep(.0,.75,a2);         // 広くて薄い影と、足のきわの接地影
+  vec3 k=pow(vec3(dk),vec3(.90,1.,1.10))*s;
+  o=vec4(uBg*mix(vec3(1.),k,.92),1.);
+}`;
+
+// ===== 画面全体
+export const quadVert = `in vec3 position; out vec2 vUv; void main(){ vUv=position.xy*.5+.5; gl_Position=vec4(position.xy,0.,1.); }`;
+export const accFrag = `precision highp float; in vec2 vUv; out vec4 o; uniform sampler2D uA,uB; uniform float uK; void main(){ o=mix(texture(uA,vUv),texture(uB,vUv),uK); }`;
+export const outFrag = `precision highp float; in vec2 vUv; out vec4 o; uniform sampler2D uA; uniform float uExp;
+float h(vec2 p){ vec3 q=fract(vec3(p.xyx)*.1031); q+=dot(q,q.yzx+33.33); return fract((q.x+q.y)*q.z); }
+void main(){ vec3 c=texture(uA,vUv).rgb*uExp;
+  vec3 x=max(c-.80,0.); c=min(c,.80)+.20*(1.-exp(-x/.20));   // 明るい所だけ、やさしく丸める
+  c=mix(c*12.92,1.055*pow(max(c,vec3(1e-5)),vec3(1./2.4))-.055,step(.0031308,c));
+  o=vec4(c+(h(gl_FragCoord.xy)-.5)/255.,1.); }`;

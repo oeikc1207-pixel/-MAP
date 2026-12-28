@@ -1,0 +1,21 @@
+<!DOCTYPE html>
+<html lang="ja"><head><meta charset="utf-8"><title>ふわ</title>
+<meta name="claude:search" content="ふわという、もこもこの毛のキャラクターの3Dビューア。白いコートとクリーム色のニットマフラーを着ている。ドラッグで回転、ピンチやホイールで拡大でき、正面・横・後ろ・顔のボタンで向きを切り替える。">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<style>
+:root{color-scheme:light}
+*{box-sizing:border-box}
+html,body{margin:0;height:100%;background:#f1f0ee;color:#5a4a38;font:15px/1.5 "Hiragino Maru Gothic ProN","Zen Maru Gothic","BIZ UDPGothic",system-ui,sans-serif;overflow:hidden}
+#view{position:fixed;inset:0;width:100%;height:100%;display:block;touch-action:none;cursor:grab}
+#view:active{cursor:grabbing}
+nav{position:fixed;left:50%;bottom:18px;transform:translateX(-50%);display:flex;gap:4px;padding:4px;border-radius:26px;background:#fffdf9;box-shadow:0 2px 14px #7a654718}
+button{min-width:58px;height:44px;border:0;border-radius:22px;background:none;color:inherit;font:inherit;cursor:pointer}
+button:hover{background:#f3ece0}button:focus-visible{outline:2px solid #b08a5a;outline-offset:1px}
+#info{position:fixed;left:0;right:0;top:12px;text-align:center;font-size:13px;color:#8b7c69;pointer-events:none;font-variant-numeric:tabular-nums}
+#wait{position:fixed;inset:0;display:grid;place-items:center}
+</style></head><body>
+<canvas id="view" aria-label="ふわの3Dモデル"></canvas><div id="info"></div>
+<nav><button data-view="front">正面</button><button data-view="side">横</button><button data-view="back">後ろ</button><button data-view="face">顔</button></nav>
+<div id="wait">毛を生やしてるところ…</div>
+<script type="module">/*APP*/</script>
+</body></html>

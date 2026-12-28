@@ -1,0 +1,26 @@
+# ふわ（キャラだけ）
+
+`dist/index.html` をブラウザで開くと見られる。ドラッグで回転、ホイールやピンチで拡大。
+
+| 場所 | 中身 |
+|---|---|
+| `src/dims.js` | 顔のパーツの位置、骨の位置 |
+| `tools/shape.mjs` | 体とコートの形（距離関数）、骨の重み |
+| `tools/scarf.mjs` | マフラーの巻き方、編み目、房 |
+| `tools/bake.mjs` | 形 → メッシュ → 毛の根元の配置 → `assets/fuwa.bin` |
+| `src/data.js` | 毛の色・太さ・ばらつき（`FUR`） |
+| `src/shaders.js` | 毛・地肌・編み糸・顔・目の光の計算 |
+| `src/light.js` | 照明（`LIGHT`） |
+| `src/fuwa.js` | 全部を組み立てる `createFuwa()`。裏側の毛もここで外す |
+| `src/main.js` | カメラ、距離ごとの本数、画面への出力 |
+
+```
+npm install
+npm run bake    # 形や毛の生え方を変えたとき（約30秒）
+npm run build   # dist/index.html を作る
+```
+
+`shots/` は仕上がりの画像（2倍解像度・毛11万本・8枚重ね）。
+
+動かすときは `fuwa.rig.byName.armL.rotation.z = 0.9` のように骨を回して `fuwa.dirty()` を呼ぶ。
+骨: root, hips, spine, chest, head, arm/fore/hand の L・R, leg/foot の L・R, tail1〜3（マフラーの垂れ）, skirtF/B/L/R（コートのすそ）
