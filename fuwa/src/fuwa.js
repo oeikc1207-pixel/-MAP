@@ -9,13 +9,14 @@ import { makeRig } from './rig.js';
 function taper(geo, c, n, m) { const p = geo.attributes.position, q = new THREE.Vector3(), v = new THREE.Vector3(); for (let i = 0; i <= n; i++) { c.getPointAt(i / n, q); const k = 1 - 0.26 * Math.pow(Math.abs(i / n * 2 - 1), 4); for (let j = 0; j <= m; j++) { const a = i * (m + 1) + j; v.fromBufferAttribute(p, a).sub(q).multiplyScalar(k).add(q); p.setXYZ(a, v.x, v.y, v.z); } } return geo; }
 
 // lite: スマホ用。毛や編み目の1つ1つを、少ない三角形で描く
-export function createFuwa(bytes, meta, U, lite = false) {
+// extra: シェーダーに足す目印（部屋の中なら { ROOM: 1 }）
+export function createFuwa(bytes, meta, U, lite = false, extra = {}) {
   const g = unpack(bytes, meta), rig = makeRig(), group = new THREE.Group(), shadow = new THREE.Group();
   group.add(rig.root);
   Object.assign(U, { uBones: { value: rig.mats } });
   const [tex, felt] = [furTexture(), feltTexture()].map(d => { const tex = new THREE.DataTexture(d, 512, 512); tex.wrapS = tex.wrapT = THREE.RepeatWrapping; tex.minFilter = THREE.LinearMipmapLinearFilter; tex.magFilter = THREE.LinearFilter; tex.generateMipmaps = true; tex.anisotropy = 4; tex.needsUpdate = true; return tex; });
   const V3 = a => ({ value: new THREE.Vector3(...a) }), F = v => ({ value: v });
-  const mat = (vs, fs, u = {}, o = {}) => new THREE.RawShaderMaterial({ glslVersion: THREE.GLSL3, vertexShader: vs, fragmentShader: fs, uniforms: { ...U, uTex: { value: tex }, ...u }, ...o, defines: { TAPS: lite ? 4 : 7, ...(lite && { LITE: 1 }), ...o.defines } });
+  const mat = (vs, fs, u = {}, o = {}) => new THREE.RawShaderMaterial({ glslVersion: THREE.GLSL3, vertexShader: vs, fragmentShader: fs, uniforms: { ...U, uTex: { value: tex }, ...u }, ...o, defines: { TAPS: lite ? 4 : 7, ...(lite && { LITE: 1 }), ...extra, ...o.defines } });
   const smat = (vs, u = {}, o = {}) => mat(vs, S.depthFrag, u, { defines: { SHADOW: 1 }, side: THREE.DoubleSide, ...o });
   const put = (parent, geo, m) => { const x = new THREE.Mesh(geo, m); x.frustumCulled = false; parent.add(x); return x; };
   const attr = (a, n, norm) => new THREE.BufferAttribute(a, n, norm);

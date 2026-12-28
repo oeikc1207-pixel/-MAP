@@ -3,7 +3,7 @@ import { BONES } from './dims.js';
 
 export const NB = BONES.length;
 
-const COMMON = /* glsl */`
+export const COMMON = /* glsl */`
 precision highp float; precision highp int; precision highp sampler2D;
 uniform mat4 viewMatrix, projectionMatrix;
 uniform vec3 uCam, uKeyDir, uKeyCol, uSH[9];
@@ -39,6 +39,20 @@ float shadowAt(vec3 wp, float rnd, int taps, float soft, float bias){
 // 平方根にして書き出す。1色8ビットの軽い画像でも、段差が見えない
 vec4 enc(vec3 c){ return vec4(sqrt(max(c,0.)*.8),1.); }
 float wrapL(float d, float w){ return max(0.,(d+w)/((1.+w)*(1.+w*.5))); }
+// ===== 部屋の中にいる時だけの光: 窓の日ざし、ランプやストーブ
+#ifdef ROOM
+#define RS 3.6
+uniform vec3 uSunDir, uSunCol, uPtPos[3], uPtCol[3], uRoomLit, uHero; uniform vec4 uWin; // uRoomLit: ふわの場所の (明るさ, 日ざしの届き方, 影)
+float winMask(vec3 p){ float t=(-RS-p.z)/uSunDir.z; vec2 h=p.xy+uSunDir.xy*t-uWin.xy; float s=.025+.03*max(t,0.); vec2 a=smoothstep(uWin.zw+s,uWin.zw-s,abs(h)); vec2 b=smoothstep(.02,.035+s,abs(h-vec2(0.,.12))); return t>0.?a.x*a.y*b.x*b.y:0.; }
+vec3 points(vec3 p, vec3 n, float w){ vec3 s=vec3(0.); for(int i=0;i<3;i++){ vec3 d=uPtPos[i]-p; float r=length(d); s+=uPtCol[i]*wrapL(dot(n,d/r),w)*smoothstep(8.5,0.,r)/(.9+.42*r*r); } return s; }
+vec3 roomLight(vec3 p, vec3 n){ return uSunCol*winMask(p)*wrapL(dot(n,uSunDir),.35)*uRoomLit.y+points(p,n,.45)+uHero*(.75+.25*n.y); }   // uHero: 夜にふわだけ少し明るくする補助光
+#define RAO uRoomLit.x
+#define RKEY uRoomLit.z
+#else
+#define RAO 1.
+#define RKEY 1.
+#define roomLight(p,n) vec3(0.)
+#endif
 `;
 
 const SKIN = /* glsl */`
@@ -87,9 +101,9 @@ void main(){
   vec3 H=normalize(L+V); float th=dot(T,H), sp=pow(max(0.,1.-th*th),18.);
   float nv=max(0.,dot(N,V)), rim=pow(clamp(1.-nv,0.,1.),3.);
   vec3 key=uKeyCol*dif*mix(1.,kk*1.2,.28)*sh;
-  vec3 amb=ambient(normalize(mix(N,bent,.6)+E/d1.w*.15))*bounceAO(ao,alb);
+  sh*=RKEY; key*=RKEY; vec3 amb=ambient(normalize(mix(N,bent,.6)+E/d1.w*.15))*bounceAO(ao,alb)*RAO+roomLight(p,Ns)*bounceAO(mix(1.,ao,.6),alb);
   vec3 c=alb*(key*bounceAO(mix(1.,ao,.5),alb)+amb)*bounceAO(occ,min(alb*1.04,vec3(.97)));
-  c+=mix(alb,vec3(dot(alb,vec3(.4))),.45)*ambient(-V)*rim*uRim*(d4.w==1.?.5:1.)*smoothstep(.15,.9,t)*mix(.4,1.,ao);    // 縁の毛が後ろの光を透かす
+  c+=mix(alb,vec3(dot(alb,vec3(.4))),.45)*ambient(-V)*RAO*rim*uRim*(d4.w==1.?.5:1.)*smoothstep(.15,.9,t)*mix(.4,1.,ao);    // 縁の毛が後ろの光を透かす
   c+=alb*uKeyCol*pow(max(0.,dot(-V,L)),2.)*uTrans*t*sh;
   c+=uKeyCol*sp*uSpec*sh*smoothstep(.2,.8,t)*mix(alb,vec3(1.),.5);
   if(d4.w<.5) c*=mix(vec3(1.,.92,.83),vec3(1.),smoothstep(.0,.75,t)*mix(.55,1.,ao));   // 根元とすき間は、桃色がかった茶に
@@ -139,8 +153,8 @@ void main(){
   float sh=shadowAt(vW+N*.012, hash1(gl_FragCoord.xy+uFrame*17.), TAPS, uShadowSoft*1.2, uShadowBias);
   vec3 Nd=normalize(N+(t.x-.5)*.6*vec3(.6,.5,-.4)+(t.y-.5)*.6*vec3(-.5,.6,.5));
   float nv=clamp(dot(N,V),0.,1.), fz=pow(1.-nv,3.);
-  vec3 c=alb*(uKeyCol*wrapL(dot(Nd,L),.45)*sh*bounceAO(mix(1.,vAo,.5),alb)+ambient(normalize(Nd+vB*.8))*bounceAO(occ,alb));
-  c+=alb*fz*.10*mix(.4,1.,vAo);                                           // 斜めから見ると、毛羽がうっすら光る
+  vec3 c=alb*(uKeyCol*wrapL(dot(Nd,L),.45)*sh*RKEY*bounceAO(mix(1.,vAo,.5),alb)+(ambient(normalize(Nd+vB*.8))*RAO+roomLight(vW,Nd))*bounceAO(occ,alb));
+  c+=alb*fz*.10*mix(.4,1.,vAo)*(uSH[0]+uKeyCol*.4);                                           // 斜めから見ると、毛羽がうっすら光る
   o=enc(c);
 }`;
 export const skinFrag = /* glsl */`${COMMON}
@@ -160,7 +174,7 @@ void main(){
   vec3 alb=uAlb*mix(.86,1.1,t.g);
   float occ=mix(uBase*.55,min(1.,uBase*1.5),f);
   float sh=shadowAt(vW+N*.012, hash1(gl_FragCoord.xy+uFrame*17.), TAPS, uShadowSoft, uShadowBias);
-  vec3 c=alb*(uKeyCol*wrapL(dot(N,uKeyDir),.42)*sh+ambient(normalize(N+vB*.8))*bounceAO(vAo,alb))*bounceAO(occ,alb);
+  vec3 c=alb*(uKeyCol*wrapL(dot(N,uKeyDir),.42)*sh*RKEY+(ambient(normalize(N+vB*.8))*RAO+roomLight(vW,N))*bounceAO(vAo,alb))*bounceAO(occ,alb);
   o=enc(c);
 }`;
 
@@ -194,9 +208,9 @@ void main(){
   float occ=vAo*mix(.26,1.,smoothstep(.12,.9,cos(vU.x)*.5+.5))*mix(.66,1.,smoothstep(-1.,.1,ply))*mix(.26,1.,smoothstep(1.02,.5,abs(vT)));   // 糸の合わせ目ほど暗い
   float sh=shadowAt(vW+N*.012, hash1(gl_FragCoord.xy+uFrame*17.), TAPS, uShadowSoft, uShadowBias);
   vec3 V=normalize(uCam-vW); float rim=pow(clamp(1.-dot(N,V),0.,1.),3.);
-  vec3 c=alb*(uKeyCol*wrapL(dot(N,uKeyDir),.85)*sh*bounceAO(mix(1.,occ,.5),alb)+ambient(normalize(N+vB*.7))*bounceAO(occ,alb));
+  vec3 c=alb*(uKeyCol*wrapL(dot(N,uKeyDir),.85)*sh*RKEY*bounceAO(mix(1.,occ,.5),alb)+(ambient(normalize(N+vB*.7))*RAO+roomLight(vW,N))*bounceAO(occ,alb));
   c*=mix(vec3(.72,.575,.455),vec3(1.),smoothstep(.02,.52,occ));       // すき間は、灰色でなく温かい茶色に沈む
-  c+=alb*rim*.16*occ;
+  c+=alb*rim*.16*occ*(uSH[0]+uKeyCol*.4)*1.1;
   o=enc(c);
 }`;
 
@@ -220,7 +234,7 @@ void main(){
   N=normalize(mix(N,vF,.36));                                       // 平らめの、艶消しの肌に
   float nl=dot(N,uKeyDir);
   vec3 key=uKeyCol*vec3(wrapL(nl,.5),wrapL(nl,.4),wrapL(nl,.34))*mix(vec3(sh),vec3(1.,sh,sh),.06);   // 肌の内側に少し光がまわる
-  vec3 c=alb*(key+ambient(normalize(N+vB*.6))*bounceAO(occ,alb));
+  vec3 c=alb*(key*RKEY+(ambient(normalize(N+vB*.6))*RAO+roomLight(vW,N))*bounceAO(occ,alb));
   float un=(texture(uTex,vP.xy*1.7).r-.45)*.05;
   c*=mix(vec3(.60,.43,.31),vec3(1.),smoothstep(.995,.86,vQ+un));   // 毛との境目の、細い茶色の線
   o=enc(c);
@@ -247,7 +261,7 @@ void main(){
   // 右上の、やわらかい窓あかり
   vec2 h=vec2(dot(N,uCamR),dot(N,uCamU));
   vec2 k=(mat2(.8,.6,-.6,.8)*(h-vec2(.36,.42)))/vec2(.27,.21); float win=smoothstep(1.2,.25,length(k));
-  vec3 c=vec3(.0052,.0045,.0042)+win*vec3(.80,.80,.78)*mix(.35,1.,smoothstep(-.9,.9,k.y+k.x*.4));
+  vec3 c=vec3(.0052,.0045,.0042)+win*vec3(.80,.80,.78)*mix(.35,1.,smoothstep(-.9,.9,k.y+k.x*.4))*min(vec3(1.),uSH[0]*1.1+uKeyCol*.7+.12);
   c+=ambient(R)*F*.55*smoothstep(-.7,.6,r.y);
   o=enc(c);
 }`;

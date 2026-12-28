@@ -1,0 +1,21 @@
+<!DOCTYPE html>
+<html lang="ja"><head><meta charset="utf-8"><title>ふわの部屋</title>
+<meta name="claude:search" content="ふわという、もこもこのキャラクターが暮らす小さな部屋の3D画面。窓の外は雪景色で、ベッドやソファ、まきストーブがある。指で回したり拡大したりでき、昼・夕方・夜で光が変わる。">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<style>
+:root{color-scheme:light}
+*{box-sizing:border-box}
+html,body{margin:0;height:100%;background:#e9e2d6;color:#5a4a38;font:15px/1.5 "Hiragino Maru Gothic ProN","Zen Maru Gothic","BIZ UDPGothic",system-ui,sans-serif;overflow:hidden}
+#view{position:fixed;inset:0;width:100%;height:100%;display:block;touch-action:none}
+nav{position:fixed;left:50%;bottom:16px;transform:translateX(-50%);display:flex;gap:4px;padding:4px;border-radius:26px;background:#fffdf9;box-shadow:0 2px 14px #7a654718;white-space:nowrap}
+button{min-width:52px;height:44px;padding:0 12px;border:0;border-radius:22px;background:none;color:inherit;font:inherit;cursor:pointer}
+button:focus-visible{outline:2px solid #b08a5a;outline-offset:1px}
+#fps{position:fixed;right:12px;top:10px;font-size:13px;color:#8b7c69;pointer-events:none}
+#wait{position:fixed;inset:0;display:grid;place-items:center}
+</style></head><body>
+<canvas id="view" aria-label="ふわの部屋"></canvas>
+<nav><button data-view="whole">全体</button><button data-view="near">ふわ</button><button data-hour="day">昼</button><button data-hour="dusk">夕方</button><button data-hour="night">夜</button></nav>
+<div id="fps"></div>
+<div id="wait">部屋をあたためてるところ…</div>
+<script type="module">/*APP*/</script>
+</body></html>
