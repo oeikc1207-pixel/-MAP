@@ -67,25 +67,29 @@ export function createFuwa(bytes, meta, U, lite = false, extra = {}, lod = null)
   const strip = seg => { const p = [], ix = []; for (let i = 0; i < seg; i++) { const t = i / seg; p.push(-1, t, 0, 1, t, 0); } p.push(0, 1, 0); for (let i = 0; i < seg - 1; i++) { const a = i * 2; ix.push(a, a + 1, a + 2, a + 1, a + 3, a + 2); } const e = (seg - 1) * 2; ix.push(e, e + 1, e + 2); return [new THREE.Float32BufferAttribute(p, 3), ix]; };
   const furGeo = (seg, a) => { const G = new THREE.InstancedBufferGeometry(), [p, ix] = strip(seg); G.setAttribute('position', p); G.setIndex(ix); G.setAttribute('aId', a); return G; };
   const fu = { uData: { value: dt }, uW: F(TEX_W), uWidth: F(1), uMinPx: F(0.36), uRoot: F(0.56), uSpec: F(0.05), uRim: F(0.42), uTrans: F(0.12), uLenMul: F(1) };
-  const fur = put(group, furGeo(lite ? 3 : 5, idA), mat(S.furVert, S.furFrag, fu, { side: THREE.DoubleSide }));
+  const furG = furGeo(lite ? 3 : 5, idA); if (lite) { const a = [...furG.attributes.position.array], ix = [...furG.index.array], n = a.length / 3, [q, jx] = strip(2); furG.setAttribute('position', new THREE.Float32BufferAttribute([...a, ...q.array], 3)); furG.setIndex([...ix, ...jx.map(i => i + n)]); furG.setDrawRange(0, 15); } // うしろに、点の少ない形（1本5点）
+  const thin = v => { if (lite) furG.setDrawRange(v ? 15 : 0, v ? 9 : 15); };
+  const fur = put(group, furG, mat(S.furVert, S.furFrag, fu, { side: THREE.DoubleSide }));
   const furS = put(shadow, furGeo(lite ? 2 : 3, new THREE.InstancedBufferAttribute(sids, 1)), smat(S.furVert, { ...fu, uWidth: F(1.7) }));
 
   fur.renderOrder = -2; // 毛を先に描くと、下に隠れる地肌の計算が省ける
 
-  const C = new THREE.Vector3(), M = new THREE.Matrix4(), cl = new Float32Array(rig.bones.length * 3);
+  const C = new THREE.Vector3(), P0 = new THREE.Vector3(), M = new THREE.Matrix4(), cl = new Float32Array(rig.bones.length * 3), pv = new THREE.Matrix4(), fr = new Float32Array(rig.bones.length * 16);
   const stats = { total: st.n, chosen: 0, drawn: 0 };
   return {
-    proxy: { pos: g.pPos, bi: g.pBi, bw: g.pBw }, face, group, shadow, rig, stats, fu, skins, fur, furS, far,
+    proxy: { pos: g.pPos, bi: g.pBi, bw: g.pBw }, face, group, shadow, rig, stats, fu, skins, fur, furS, far, thin,
     // chosen = 距離で決めた本数。裏側に隠れて見えない毛は、ここで1本ずつ外す
     cull(camera, chosen) {
       chosen = Math.min(st.n, Math.round(chosen));
-      rig.mats.forEach((m, b) => { C.copy(camera.position).applyMatrix4(M.copy(m).invert()); cl.set([C.x, C.y, C.z], b * 3); });
+      // 画面の4つの辺を、骨ごとの座標に直しておく。毛の長さの分（0.13）だけ外側まで残す
+      pv.multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse); rig.mats.forEach((m, b) => { C.copy(camera.position).applyMatrix4(M.copy(m).invert()); cl.set([C.x, C.y, C.z], b * 3); const e = M.multiplyMatrices(pv, m).elements; for (let i = 0; i < 4; i++) { const q = i >> 1, g = i & 1 ? -1 : 1, x = e[3] + g * e[q], y = e[7] + g * e[4 + q], z = e[11] + g * e[8 + q], w = e[15] + g * e[12 + q]; fr.set([x, y, z, w + 0.13 * Math.hypot(x, y, z)], b * 16 + i * 4); } });
+      let edge = false; for (let b = 1; b < rig.bones.length && !edge; b++) { C.setFromMatrixPosition(rig.bones[b].matrixWorld).applyMatrix4(pv); const r = 0.55 / Math.max(0.1, camera.position.distanceTo(rig.bones[b].getWorldPosition(P0))) * camera.projectionMatrix.elements[5]; edge = Math.abs(C.x) + r * camera.projectionMatrix.elements[0] / camera.projectionMatrix.elements[5] > 1 || Math.abs(C.y) + r > 1; }
       let k = 0; const c = st.cull;
-      for (let i = 0, o = 0; i < chosen; i++, o += 6) { const b = st.bone[i] * 3, x = cl[b] - c[o], y = cl[b + 1] - c[o + 1], z = cl[b + 2] - c[o + 2], d = x * c[o + 3] + y * c[o + 4] + z * c[o + 5]; if (d > 0 || d * d < 0.09 * (x * x + y * y + z * z)) ids[k++] = i; }
+      for (let i = 0, o = 0; i < chosen; i++, o += 6) { const b = st.bone[i] * 3, x = cl[b] - c[o], y = cl[b + 1] - c[o + 1], z = cl[b + 2] - c[o + 2], d = x * c[o + 3] + y * c[o + 4] + z * c[o + 5]; if (d > 0 || d * d < 0.09 * (x * x + y * y + z * z)) { if (!edge) { ids[k++] = i; continue; } const f = st.bone[i] * 16, X = c[o], Y = c[o + 1], Z = c[o + 2]; if (fr[f] * X + fr[f + 1] * Y + fr[f + 2] * Z + fr[f + 3] > 0 && fr[f + 4] * X + fr[f + 5] * Y + fr[f + 6] * Z + fr[f + 7] > 0 && fr[f + 8] * X + fr[f + 9] * Y + fr[f + 10] * Z + fr[f + 11] > 0 && fr[f + 12] * X + fr[f + 13] * Y + fr[f + 14] * Z + fr[f + 15] > 0) ids[k++] = i; } }
       idA.clearUpdateRanges(); idA.addUpdateRange(0, k); idA.needsUpdate = true; fur.geometry.instanceCount = k;
       stats.chosen = chosen; stats.drawn = k;
       // 本数を減らした分だけ太くして、見た目の密度を保つ
-      fu.uWidth.value = Math.pow(st.n / chosen, 0.62); const ns = Math.min(chosen, lite ? 10000 : 42000); furS.geometry.instanceCount = ns; furS.material.uniforms.uWidth.value = 1.7 * Math.pow(st.n / ns, 0.3);
+      fu.uWidth.value = Math.pow(st.n / chosen, 0.62); const ns = Math.min(chosen, lite ? 6000 : 42000); furS.geometry.instanceCount = ns; furS.material.uniforms.uWidth.value = 1.7 * Math.pow(st.n / ns, 0.3);
       camR.value.setFromMatrixColumn(camera.matrixWorld, 0); camU.value.setFromMatrixColumn(camera.matrixWorld, 1);
     },
   };

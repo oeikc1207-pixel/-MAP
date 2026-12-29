@@ -1,6 +1,6 @@
 // どこが重いかを、その端末で測る。右上の fps を押すと始まる。条件を1つずつ変えて、1コマの時間を比べる
 export function makeBench({ el, renderer, setCase, info, onEnd }) {
-  const CASES = [['今の段', {}], ['今の段（節約なし）', { waste: true }], ['1段目', { level: 0 }], ['1段目（節約なし）', { level: 0, waste: true }], ['2段目', { level: 1 }], ['3段目', { level: 2 }], ['4段目', { level: 3 }], ['5段目', { level: 4 }], ['毛なし', { fur: false }], ['もう一度今の段', {}]], WARM = 14, N = 60;
+  const CASES = [['今の段', {}], ['今の段（前の毛）', { old: true }], ['1段目', { level: 0 }], ['1段目（前の毛）', { level: 0, old: true }], ['2段目', { level: 1 }], ['3段目', { level: 2 }], ['4段目', { level: 3 }], ['5段目', { level: 4 }], ['毛なし', { fur: false }], ['もう一度今の段', {}]], WARM = 14, N = 60;
   let on = false, k = 0, n = 0, ms = [], js = [], rows = [];
   const show = t => { el.replaceChildren(); const p = document.createElement('pre'); p.textContent = t; el.append(p); el.hidden = false; }, mid = a => { const s = [...a].sort((x, y) => x - y); return s[Math.floor(s.length / 2)]; };
   const close = document.createElement('button'); close.textContent = '閉じる'; close.addEventListener('click', () => { el.hidden = true; });

@@ -84,6 +84,7 @@ void main(){ vec3 po=position, no=normal; float tn=aMat.w;
   if(aMat.y>8.5&&aMat.y<10.5) bedDeform(po,no);
 #endif
 #ifdef TUFT
+  { vec4 k=projectionMatrix*viewMatrix*modelMatrix*vec4(iA.xyz,1.); float g=.45*projectionMatrix[1][1]; if(k.w<-.45||abs(k.x)>k.w+.45*projectionMatrix[0][0]||abs(k.y)>k.w+g){ gl_Position=vec4(2.,2.,2.,1.); return; } } // 画面の外の房は、ここで終わり
   // 毛の房: 面の向きに立って、先は少しかたむく。根元は暗い
   vec3 ro=iA.xyz, rn=iN;
 #ifdef BED
