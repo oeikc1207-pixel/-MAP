@@ -43,7 +43,7 @@ float wrapL(float d, float w){ return max(0.,(d+w)/((1.+w)*(1.+w*.5))); }
 #ifdef ROOM
 #define RS 3.6
 uniform vec3 uSunDir, uSunCol, uPtPos[3], uPtCol[3], uRoomLit, uHero; uniform vec4 uWin; // uRoomLit: ふわの場所の (明るさ, 日ざしの届き方, 影)
-float winMask(vec3 p){ float t=(-RS-p.z)/uSunDir.z; vec2 h=p.xy+uSunDir.xy*t-uWin.xy; float s=.025+.03*max(t,0.); vec2 a=smoothstep(uWin.zw+s,uWin.zw-s,abs(h)); vec2 b=smoothstep(.02,.035+s,abs(h-vec2(0.,.12))); return t>0.?a.x*a.y*b.x*b.y:0.; }
+float winMask(vec3 p){ float t=(-RS-p.x)/uSunDir.x; vec2 h=p.zy+uSunDir.zy*t-uWin.xy; float s=.025+.03*max(t,0.); vec2 a=smoothstep(uWin.zw+s,uWin.zw-s,abs(h)); vec2 b=smoothstep(.02,.035+s,abs(h-vec2(0.,.12))); return t>0.?a.x*a.y*b.x*b.y:0.; }
 vec3 points(vec3 p, vec3 n, float w){ vec3 s=vec3(0.); for(int i=0;i<3;i++){ vec3 d=uPtPos[i]-p; float r=length(d); s+=uPtCol[i]*wrapL(dot(n,d/r),w)*smoothstep(8.5,0.,r)/(.9+.42*r*r); } return s; }
 vec3 roomLight(vec3 p, vec3 n){ return uSunCol*winMask(p)*wrapL(dot(n,uSunDir),.35)*uRoomLit.y+points(p,n,.45)+uHero*(.75+.25*n.y); }   // uHero: 夜にふわだけ少し明るくする補助光
 #define RAO uRoomLit.x
