@@ -3,7 +3,7 @@ import * as THREE from 'three';
 import { COMMON } from '../shaders.js';
 import { LIGHT, computeSH } from '../light.js';
 import { rng } from '../data.js';
-import { Builder, T, box, cyl, lathe, ball, puff, sheet, CATALOG, bunny, pothos, vine, books, photo, starLamp, snowflake, leafAt, tube, MONITOR } from './furniture.js';
+import { span, mesh, Builder, T, box, cyl, lathe, ball, puff, sheet, CATALOG, bunny, pothos, vine, books, photo, starLamp, snowflake, leafAt, tube, MONITOR } from './furniture.js';
 
 export const RS = 3.6, WALL_H = 4.1, WIN = { z: 2.12, y: 2.28, w: 1.02, h: 0.98 };
 const VX = 64, VY = 36, VZ = 64; // まわりの暗さを入れておく、立体の升目（1升 12.5cm 相当）
@@ -18,7 +18,7 @@ const ROOMFN = /* glsl */`precision highp sampler3D;
 #endif
 precision highp sampler2DShadow;
 uniform sampler3D uVox; uniform sampler2DShadow uShadowR; uniform sampler2D uTex, uFelt, uAO, uBoucle, uKnit, uScreen; uniform mat4 uShadowRMat;
-uniform vec3 uPal[10], uSkyA, uSkyB, uSnow; uniform mat4 uDesk; uniform float uGlow, uFloor, uBad, uPick, uTime, uPix, uFade; uniform vec2 uStar; uniform vec4 uMon; uniform vec4 uFuwa; uniform vec2 uFuwaRot;
+uniform vec3 uPal[10], uSkyA, uSkyB, uSnow; uniform mat4 uDesk; uniform float uDark, uGlow, uFloor, uBad, uPick, uTime, uPix, uFade; uniform vec2 uStar; uniform vec4 uMon; uniform vec4 uFuwa; uniform vec2 uFuwaRot;
 float vox(vec3 p,float l){ return textureLod(uVox, vec3((p.x+4.)/8., p.y/4.5, (p.z+4.)/8.), l).r; }
 float ign(vec2 p){ return fract(52.9829189*fract(dot(p,vec2(.06711056,.00583715)))); }
 float shadowRoom(vec3 wp, float rnd){
@@ -32,25 +32,25 @@ float shadowFuwa(vec3 wp, float rnd){
   float a=rnd*6.2831853,sum=0.; for(int i=0;i<RT;i++){ float r=sqrt((float(i)+.5)/float(RT))*.03, t=a+float(i)*2.399963; sum+=smoothstep(0.,.006,texture(uShadow,c.xy+vec2(cos(t),sin(t))*r).r-c.z+.006); }
   return sum/float(RT);
 }
+float gAO=-1.; // 焼きこんだ明るさ（bake.js）。0より小さい時は、粗い升目から計算する
 // 素材の色 alb を、その場所の光で照らす。ao と sh（影）も返す
 vec3 roomShade(vec3 alb, vec3 N, vec3 vW, int ty, float rnd, out float ao, out float sh){
   // ---- まわりの暗さ（家具の升目から）と、壁や床のすみ
-  #ifdef LITE
-  float occ=vox(vW+N*.22,.7)*.95+vox(vW+N*.6+vec3(0.,.08,0.),1.8)*.72;
-#else
-  float occ=vox(vW+N*.15,.2)*.50+vox(vW+N*.36+vec3(0.,.04,0.),1.2)*.60+vox(vW+N*.8+vec3(0.,.12,0.),2.2)*.55;
-#endif
+  float occ=0.; if(gAO<0.) occ=vox(vW+N*.15,.2)*.50+vox(vW+N*.36+vec3(0.,.04,0.),1.2)*.60+vox(vW+N*.8+vec3(0.,.12,0.),2.2)*.55;
   vec3 pd=vec3(vW.x+RS,vW.y,vW.z+RS), nf=1.-smoothstep(.3,.9,N); vec3 cr=1.-.34*nf*exp(-max(pd,0.)/.32)-.12*nf*exp(-max(pd,0.)/1.3);
-  ao=clamp(1.-occ,.08,1.)*cr.x*cr.y*cr.z; float foot=1.;
+  float corner=cr.x*cr.y*cr.z; ao=gAO<0.?clamp(1.-occ,.08,1.)*corner:clamp(pow(gAO,uDark)*1.5,.04,1.)*mix(1.,corner,.6); float foot=1.;
   if(vW.y<.12&&N.y>.5){ vec2 l=vW.xz-uFuwa.xz; l=vec2(l.x*uFuwaRot.x-l.y*uFuwaRot.y, l.x*uFuwaRot.y+l.y*uFuwaRot.x); if(max(abs(l.x),abs(l.y))<1.5){ vec2 a=texture(uAO,l/3.+.5).rg; float f=smoothstep(1.5,.8,length(l))*uFuwa.w; foot=1.-f*(.46*pow(1.-a.r,1.4)+.40*smoothstep(0.,.75,a.g)); } }
   ao*=foot;
   float nl=wrapL(dot(N,uKeyDir),ty==3?.6:.3); sh=nl<.01?0.:shadowRoom(vW+N*.02,rnd)*mix(1.,shadowFuwa(vW+N*.02,rnd),.85);
-  vec3 c=alb*(uKeyCol*nl*mix(ty==7?.62:.22,1.,sh)*mix(1.,ao,.35)+ambient(N)*bounceAO(ao,alb));
+  vec3 c=alb*(uKeyCol*nl*mix(ty==7?.45:.06,1.,sh)*mix(1.,ao,.6)+ambient(N)*bounceAO(ao,alb));
   // ---- 窓の日ざし。家具とふわの影も落ちる
   float m=vW.y>3.2?0.:winMask(vW); if(m>.001){ float b=vox(vW+uSunDir*.3+N*.06,0.)+vox(vW+uSunDir*.65,.7)+vox(vW+uSunDir*1.15,1.2)*.9+vox(vW+uSunDir*1.8,1.6)*.7; vec3 e=(vW-uFuwa.xyz-vec3(0.,1.,0.))/vec3(.52,.98,.5), s=uSunDir/vec3(.52,.98,.5); float tt=max(0.,-dot(e,s)/dot(s,s)); float bf=smoothstep(.85,1.12,length(e+s*tt)); c+=alb*uSunCol*m*wrapL(dot(N,uSunDir),.1)*clamp(1.-b,0.,1.)*mix(1.,bf,uFuwa.w); }
-  c+=alb*points(vW,N,.2)*mix(.35,1.,ao);
+  c+=alb*points(vW,N,.2)*mix(.12,1.,ao);
   return c;
 }
+`;
+const AOFN = /* glsl */`in vec4 aAO; uniform float uOn[6]; uniform float uBaked;
+float bakedAO(){ if(uBaked<.5) return -1.; int i=int(aAO.z*255.+.5); return aAO.w>.5?mix(.93,aAO.x,uOn[i]):min(1.,aAO.x+aAO.y*(1.-uOn[i])); } // uOn: 小物が元の場所にあるか
 `;
 // 布団の動き。uBed = (めくれ具合, 体のふくらみ, 息)
 const BEDFN = /* glsl */`uniform vec3 uBed;
@@ -70,7 +70,10 @@ ${BEDFN}
 in vec4 iA; in vec3 iB, iN; flat out vec3 vC; centroid out vec3 vU; uniform sampler2D uLight; uniform vec2 uSz;
 #endif
 #if !defined(SHADOW) && !defined(TUFT)
-centroid out vec3 vO,vNo,vW,vN; flat out vec3 vM; centroid out float vT;
+centroid out vec3 vO,vNo,vW,vN; flat out vec3 vM; centroid out float vT, vAO;
+#ifndef COVER
+${AOFN}
+#endif
 #endif
 void main(){ vec3 po=position, no=normal; float tn=aMat.w;
 #ifdef COVER
@@ -98,11 +101,16 @@ void main(){ vec3 po=position, no=normal; float tn=aMat.w;
   vO=position; vNo=normal;
 #endif
   vW=w.xyz; vN=mat3(modelMatrix)*no; vM=aMat.xyz; vT=tn;
+#ifdef COVER
+  vAO=-1.;
+#else
+  vAO=bakedAO();
+#endif
 #endif
   gl_Position=projectionMatrix*viewMatrix*w; }`;
 const roomFragSrc = /* glsl */`${COMMON}
 precision highp sampler3D;
-centroid in vec3 vO,vNo,vW,vN; flat in vec3 vM; centroid in float vT; out vec4 o;
+centroid in vec3 vO,vNo,vW,vN; flat in vec3 vM; centroid in float vT, vAO; out vec4 o;
 ${ROOMFN}
 /*ART*/
 void main(){
@@ -143,7 +151,7 @@ void main(){
     if(vM.z>1.5){ // 網目: 穴の奥を、見る角度に合わせてずらすと、本当にあいているように見える
       vec3 vt=transpose(mat3(uDesk))*V; vec2 m=(an.y>.5?q.xz:an.x>.5?q.zy:q.xy)/.0145, vv=an.y>.5?vt.xz:an.x>.5?vt.zy:vt.xy; float vz=max(.35,an.y>.5?abs(vt.y):an.x>.5?abs(vt.x):abs(vt.z)); m.x+=.5*mod(floor(m.y),2.); vec2 f=fract(m)-.5; float pw=uPix*length(uCam-vW)/.0145/vz, h0=1.-smoothstep(.33-pw*.5,.38+pw*.5,length(f)), h1=1.-smoothstep(.26,.36,length(f-vv/vz*.24)), far=smoothstep(.20,.46,pw);
       meshHole=mix(h0*mix(.55,1.,h1),.38,far); alb*=1.-(vM.z>2.5?.30:.80)*meshHole; } }   // 網目のパネル
-  float ao, sh; vec3 c=roomShade(alb,N,vW,ty,rnd,ao,sh);
+  gAO=vAO; float ao, sh; vec3 c=roomShade(alb,N,vW,ty,rnd,ao,sh);
   // ---- つや、布の毛羽
   vec3 H=normalize(uKeyDir+V), R=reflect(-V,N); float nv=clamp(dot(N,V),0.,1.), fr=pow(1.-nv,5.);
   if(gloss>.01) c+=gloss*(uKeyCol*sh*pow(max(0.,dot(N,H)),mix(24.,90.,gloss))*.7+ambient(R)*ao*(.10+.9*fr)*.55);
@@ -173,6 +181,7 @@ vec3 flakes(vec3 c, vec2 b, vec2 par, vec3 S, float tm){ for(int l=0;l<3;l++){ f
 export const lightVert = /* glsl */`${COMMON}
 ${ROOMFN}
 in vec4 position; in vec3 iB, iN; uniform mat4 modelMatrix; uniform float uRows, uSlot; flat out vec3 vC;
+${AOFN}
 #ifdef BED
 ${BEDFN}
 #endif
@@ -180,7 +189,7 @@ void main(){ vec3 ro=position.xyz, rn=iN;
 #ifdef BED
   bedDeform(ro,rn);
 #endif
-  vec3 N=normalize(mat3(modelMatrix)*rn), P=(modelMatrix*vec4(ro+rn*.03,1.)).xyz, alb=uPal[int(uSlot+.5)]*iB.z; float ao, sh; vC=roomShade(alb,N,P,9,hash1(position.xz*37.),ao,sh); vC+=.05*alb*ambient(N)*ao;
+  vec3 N=normalize(mat3(modelMatrix)*rn), P=(modelMatrix*vec4(ro+rn*.03,1.)).xyz, alb=uPal[int(uSlot+.5)]*iB.z; gAO=bakedAO(); float ao, sh; vC=roomShade(alb,N,P,9,hash1(position.xz*37.),ao,sh); vC+=.05*alb*ambient(N)*ao;
   gl_Position=vec4((vec2(float(gl_VertexID%256),float(gl_VertexID/256))+.5)/vec2(256.,uRows)*2.-1.,0.,1.); gl_PointSize=1.; }`;
 export const lightFrag = /* glsl */`precision highp float; flat in vec3 vC; out vec4 o; void main(){ o=vec4(sqrt(clamp(vC*.4,0.,1.)),1.); }`;
 export const tuftFrag = /* glsl */`${COMMON}
@@ -228,12 +237,17 @@ export const STYLE = {
 };
 // 色番号: 0 壁, 1 白, 2 床, 3 あわい青, 4 カーテン, 5 木, 6 明かり, 7 葉
 // 裏に回った時に消せるように、床・左の壁・奥の壁を分けて返す
+// 壁についている物（棚、窓台など）だけを取り出す。影を落とすために使う。カーテンは光を通すので入れない
+export const wallThings = g => { const q = new THREE.BufferGeometry(); for (const n of ['position', 'normal', 'aMat']) q.setAttribute(n, g.attributes[n]); const M = g.attributes.aMat, I = g.index.array, o = []; for (let i = 0; i < I.length; i += 3) { const t = M.getY(I[i]); if (t !== T.WALL && t !== T.FLOOR && t !== T.GLOW && M.getX(I[i]) !== 4) o.push(I[i], I[i + 1], I[i + 2]); } q.setIndex(o); return q; };
+// 左の壁。窓の所だけぬいた格子。となりの升目と点を共有するので、継ぎ目が出ない
+function holeWall(t, z0, z1, y0, y1) { const P = [], N = [], I = [], Zs = [...span(-RS, z0, 0.14), ...span(z0, z1, 0.14).slice(1), ...span(z1, RS, 0.14).slice(1)], Ys = [...span(0, y0, 0.14), ...span(y0, y1, 0.14).slice(1), ...span(y1, WALL_H, 0.14).slice(1)], nz = Zs.length, inside = (z, y) => z > z0 && z < z1 && y > y0 && y < y1;
+  for (const [x, s] of [[-RS, 1], [-RS - t, -1]]) { const o = P.length / 3; for (const y of Ys) for (const z of Zs) { P.push(x, y, z); N.push(s, 0, 0); } for (let j = 0; j < Ys.length - 1; j++) for (let i = 0; i < nz - 1; i++) { if (inside((Zs[i] + Zs[i + 1]) / 2, (Ys[j] + Ys[j + 1]) / 2)) continue; const A = o + j * nz + i, B = A + 1, C = A + nz, E = C + 1; s > 0 ? I.push(A, C, B, B, C, E) : I.push(A, B, C, B, E, C); } }
+  const quad = (a, b, c, d, n) => { const o = P.length / 3; for (const p of [a, b, c, d]) { P.push(...p); N.push(...n); } I.push(o, o + 1, o + 2, o, o + 2, o + 3); }, F = -RS, G = -RS - t; quad([F, WALL_H, -RS], [G, WALL_H, -RS], [G, WALL_H, RS], [F, WALL_H, RS], [0, 1, 0]); quad([F, 0, RS], [F, WALL_H, RS], [G, WALL_H, RS], [G, 0, RS], [0, 0, 1]); quad([F, 0, -RS], [G, 0, -RS], [G, WALL_H, -RS], [F, WALL_H, -RS], [0, 0, -1]); quad([F, y0, z0], [F, y0, z1], [G, y0, z1], [G, y0, z0], [0, 1, 0]); quad([F, y1, z0], [G, y1, z0], [G, y1, z1], [F, y1, z1], [0, -1, 0]); quad([F, y0, z0], [G, y0, z0], [G, y1, z0], [F, y1, z0], [0, 0, 1]); quad([F, y0, z1], [F, y1, z1], [G, y1, z1], [G, y0, z1], [0, 0, -1]); return mesh(P, N, I); }
 export function shell() {
   const floor = new Builder(), back = new Builder(), b = new Builder(), t = 0.24, z0 = WIN.z - WIN.w, z1 = WIN.z + WIN.w, y0 = WIN.y - WIN.h, y1 = WIN.y + WIN.h, X = -RS, V2 = p => new THREE.Vector2(...p);
-  floor.add(box(2 * RS + t, 0.3, 2 * RS + t, 0.05, 3), 2, T.FLOOR, { at: [-t / 2, -0.15, -t / 2] });
-  back.add(new THREE.BoxGeometry(2 * RS + t, WALL_H, t), 0, T.WALL, { at: [-t / 2, WALL_H / 2, -RS - t / 2] });
-  const sh = new THREE.Shape([[-RS, 0], [RS, 0], [RS, WALL_H], [-RS, WALL_H]].map(V2)); sh.holes.push(new THREE.Path([[-z1, y0], [-z1, y1], [-z0, y1], [-z0, y0]].map(V2))); // 窓の穴あきの1枚板
-  b.add(new THREE.ExtrudeGeometry(sh, { depth: t, bevelEnabled: false }), 0, T.WALL, { at: [-RS - t, 0, 0], rot: [0, 90, 0] });
+  floor.add(box(2 * RS + t, 0.3, 2 * RS + t, 0.05, 3, 0.16), 2, T.FLOOR, { at: [-t / 2, -0.15, -t / 2] });
+  back.add(new THREE.BoxGeometry(2 * RS + t, WALL_H, t, 52, 28, 1), 0, T.WALL, { at: [-t / 2, WALL_H / 2, -RS - t / 2] });
+  b.add(holeWall(t, z0, z1, y0, y1), 0, T.WALL); // 窓の穴あきの1枚板
   back.add(box(2 * RS, 0.2, 0.05, 0.015), 1, T.PAINT, { at: [0, 0.1, -RS + 0.025] }); b.add(box(0.05, 0.2, 2 * RS, 0.015), 1, T.PAINT, { at: [X + 0.025, 0.1, 0] });
   back.add(box(2 * RS + t, 0.05, t, 0.012), 1, T.PAINT, { at: [-t / 2, WALL_H + 0.02, -RS - t / 2] }); b.add(box(t, 0.05, 2 * RS + t, 0.012), 1, T.PAINT, { at: [-RS - t / 2, WALL_H + 0.02, -t / 2] });
   // 窓わくと、奥行きのある窓台
@@ -241,7 +255,7 @@ export function shell() {
   b.add(box(0.46, 0.1, 2 * WIN.w + 0.34, 0.035, 4), 8, T.WOOD, { at: [X + 0.17, y0 - 0.075, WIN.z], axis: 2, tint: 1.0 });
   // 片側だけのカーテン。棒に通して、下の方でしばる
   b.add(new THREE.CylinderGeometry(0.026, 0.026, 2 * WIN.w + 0.72, 14), 8, T.WOOD, { at: [X + 0.13, y1 + 0.2, WIN.z - 0.18], rot: [90, 0, 0], axis: 2, tint: 1.0 }); for (const z of [z1 + 0.2, z0 - 0.56]) b.add(ball(0.055, 16), 8, T.WOOD, { at: [X + 0.13, y1 + 0.2, z], tint: 1.0 });
-  const cz = z0 - 0.2, cy = y1 + 0.24; b.add(sheet((u, v) => { const tie = Math.exp(-((v - 0.63) ** 2) / 0.010), w = (0.62 - 0.12 * v) * (1 - 0.62 * tie) + 0.1 * Math.max(0, v - 0.7), lean = -0.17 * Math.sin(Math.min(1, v / 0.63) * Math.PI / 2) - 0.02; const a = (u - 0.5); return [X + 0.15 + (0.05 + 0.03 * v) * Math.sin(a * 40 + 0.7 * Math.sin(v * 5)) * (1 - 0.35 * tie) + 0.05 * tie, cy - v * 2.98, cz + a * w + lean + 0.13 * (1 - v) ]; }, 84, 16), 4, T.CLOTH, { tint: 1.08 });
+  const cz = z0 - 0.2, cy = y1 + 0.24; b.add(sheet((u, v) => { const tie = Math.exp(-((v - 0.63) ** 2) / 0.010), w = (0.62 - 0.12 * v) * (1 - 0.62 * tie) + 0.1 * Math.max(0, v - 0.7), lean = -0.17 * Math.sin(Math.min(1, v / 0.63) * Math.PI / 2) - 0.02; const a = (0.5 - u); return [X + 0.15 + (0.05 + 0.03 * v) * Math.sin(a * 40 + 0.7 * Math.sin(v * 5)) * (1 - 0.35 * tie) + 0.05 * tie, cy - v * 2.98, cz + a * w + lean + 0.13 * (1 - v) ]; }, 84, 16), 4, T.CLOTH, { tint: 1.08 });
   const ty = cy - 0.63 * 2.98, tz = cz - 0.17 - 0.02 + 0.05; b.add(new THREE.TorusGeometry(0.15, 0.03, 10, 28), 1, T.KNIT, { at: [X + 0.18, ty, tz], rot: [90, 0, 0], scale: [0.9, 1.0, 1.2], axis: 1 });
   b.group({ at: [X + 0.33, ty - 0.27, tz], rot: [0, 90, 0] }, () => { b.add(tube([[0, 0.27, -0.02], [0, 0.20, 0]], 0.007, 4, 5), 1, T.CLOTH); snowflake(b, 1); });
   // 窓台: ひだのランプ、小さい鉢

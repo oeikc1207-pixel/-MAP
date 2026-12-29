@@ -1,0 +1,38 @@
+// 動かない物の影を、先に計算して焼きこむ。
+// 空のいろんな向きから部屋を見て、家具の表面の点ごとに「どれだけ光が届くか」を数え、点に書き込む。描く時は読むだけ。
+// 手に持てる小物（マグなど）の分は別に数えておき、持ち上げたら、その場の影だけ消せるようにする。
+import * as THREE from 'three';
+const W = 1024, V3 = (x = 0, y = 0, z = 0) => new THREE.Vector3(x, y, z);
+const vert = /* glsl */`precision highp float; precision highp sampler2DShadow;
+in vec3 position, normal; uniform mat4 modelMatrix, uS; uniform vec3 uD; uniform float uBase, uRows; uniform sampler2DShadow uA, uB; flat out vec3 vC;
+void main(){ vec3 N=normalize(mat3(modelMatrix)*normal), P=(modelMatrix*vec4(position,1.)).xyz+N*.016; float nd=max(0.,dot(N,uD)), b=min(.0045,.0008+.0006*sqrt(max(0.,1.-nd*nd))/max(nd,.12)); vec3 c=(uS*vec4(P,1.)).xyz*.5+.5; c.z-=b;
+  float a=nd>0.?texture(uA,c):0., q=nd>0.?texture(uB,c):0.; vC=vec3(a*q*nd, a*(1.-q)*nd, nd);
+  int i=gl_VertexID+int(uBase); gl_Position=vec4((vec2(float(i%${W}),float(i/${W}))+.5)/vec2(${W}.,uRows)*2.-1.,0.,1.); gl_PointSize=1.; }`; // vC: 届いた光, 小物がさえぎった光, 届くはずの光
+const frag = /* glsl */`precision highp float; flat in vec3 vC; out vec4 o; void main(){ o=vec4(vC,1.); }`;
+const sumFrag = /* glsl */`precision highp float; uniform sampler2D uT; uniform float uN; out vec4 o; void main(){ vec3 s=texelFetch(uT,ivec2(gl_FragCoord.xy),0).rgb; float w=.03*uN; o=vec4((s.x+.45*w)/(s.z+w), s.y/(s.z+w), 0., 1.); }`; // 下を向いた面は、空が見えないので .45
+
+export function makeBaker(renderer, sRoom, mobile, fine = 1) {
+  const gl = renderer.getContext(), ok = !!(gl.getExtension('EXT_color_buffer_float') || gl.getExtension('EXT_color_buffer_half_float')), N = Math.round((mobile ? 72 : 96) * fine);
+  const depth = n => { const t = new THREE.WebGLRenderTarget(n, n, { depthTexture: new THREE.DepthTexture(n, n, THREE.UnsignedIntType), minFilter: THREE.NearestFilter, magFilter: THREE.NearestFilter }), d = t.depthTexture; d.compareFunction = THREE.LessEqualCompare; d.minFilter = d.magFilter = THREE.LinearFilter; return t; };
+  const rows0 = () => ({ minFilter: THREE.NearestFilter, magFilter: THREE.NearestFilter, depthBuffer: false }), cam = new THREE.OrthographicCamera(-5.6, 5.6, 5.6, -5.6, 1, 17), quad = new THREE.Scene(), qCam = new THREE.Camera();
+  let job = null;
+  const dir = i => { const y = 1 - (i + 0.5) / N * 0.95, a = i * 2.399963, q = Math.sqrt(1 - y * y); return V3(Math.cos(a) * q, y, Math.sin(a) * q); };
+  // targets: { geo(点の場所と向き), matrix, out(書き込む属性), own(自分が小物なら番号) }。solids / movers: 影を落とす物。homes: 小物の置き場所
+  function start({ targets, solids, movers, homes }) { stop(); if (!ok || !N) return false; // 使えない機種では、前からある粗い升目の計算のまま動く
+    let base = 0; for (const t of targets) { t.base = base; base += t.geo.attributes.position.count; } const rows = Math.ceil(base / W);
+    const u = { uS: { value: new THREE.Matrix4() }, uD: { value: V3() }, uRows: { value: rows }, uA: { value: null }, uB: { value: null } }, scene = new THREE.Scene(), mats = [];
+    for (const t of targets) { const g = new THREE.BufferGeometry(); g.setAttribute('position', t.geo.attributes.position); g.setAttribute('normal', t.geo.attributes.normal ?? t.geo.attributes.iN); const m = new THREE.RawShaderMaterial({ glslVersion: THREE.GLSL3, vertexShader: vert, fragmentShader: frag, uniforms: { ...u, uBase: { value: t.base } }, depthTest: false, depthWrite: false, transparent: true, blending: THREE.CustomBlending, blendEquation: THREE.AddEquation, blendSrc: THREE.OneFactor, blendDst: THREE.OneFactor }), p = new THREE.Points(g, m); p.frustumCulled = false; p.matrixAutoUpdate = false; p.matrix.copy(t.matrix); p.matrixWorld.copy(t.matrix); scene.add(p); mats.push(m); }
+    const a = depth(mobile ? 1280 : 2048), b = depth(mobile ? 1024 : 1536), acc = new THREE.WebGLRenderTarget(W, rows, { ...rows0(), type: THREE.HalfFloatType }); renderer.setRenderTarget(acc); if (gl.checkFramebufferStatus(gl.FRAMEBUFFER) !== gl.FRAMEBUFFER_COMPLETE) { for (const m of mats) m.dispose(); for (const t of [a, b, acc]) t.dispose(); renderer.setRenderTarget(null); return false; } u.uA.value = a.depthTexture; u.uB.value = b.depthTexture; job = { i: 0, targets, solids, movers, homes, u, scene, mats, a, b, acc, rows, fresh: true }; return true; }
+  function stop() { if (!job) return; for (const m of job.mats) m.dispose(); for (const t of [job.a, job.b]) { t.depthTexture.dispose(); t.dispose(); } job.acc.dispose(); job = null; }
+  // k 方向ぶん進める。全部終わったら true
+  function step(k) { if (!job) return false; const j = job, old = new THREE.Color(), al = renderer.getClearAlpha(); renderer.getClearColor(old); if (j.fresh) { j.fresh = false; renderer.setRenderTarget(j.acc); renderer.setClearColor(0, 0); renderer.clear(); }
+    const was = sRoom.children.map(c => c.visible), only = set => { for (const c of sRoom.children) c.visible = set.includes(c); };
+    for (let e = Math.min(N, j.i + k); j.i < e; j.i++) { const d = dir(j.i); cam.position.copy(d).multiplyScalar(9).add(V3(-0.2, 1.4, -0.2)); cam.up.set(0, Math.abs(d.y) > 0.95 ? 0 : 1, Math.abs(d.y) > 0.95 ? 1 : 0); cam.lookAt(-0.2, 1.4, -0.2); cam.updateMatrixWorld(); for (const [t, set] of [[j.a, j.solids], [j.b, j.movers]]) { only(set); renderer.setRenderTarget(t); renderer.clear(); renderer.render(sRoom, cam); } j.u.uS.value.multiplyMatrices(cam.projectionMatrix, cam.matrixWorldInverse); j.u.uD.value.copy(d); renderer.setRenderTarget(j.acc); renderer.render(j.scene, qCam); }
+    sRoom.children.forEach((c, i) => { c.visible = was[i]; }); renderer.setClearColor(old, al); if (j.i < N) return false; finish(); return true; }
+  function finish() { const j = job, out = new THREE.WebGLRenderTarget(W, j.rows, rows0()), m = new THREE.Mesh(new THREE.PlaneGeometry(2, 2), new THREE.RawShaderMaterial({ glslVersion: THREE.GLSL3, vertexShader: 'in vec3 position; void main(){ gl_Position=vec4(position.xy,0.,1.); }', fragmentShader: sumFrag, uniforms: { uT: { value: j.acc.texture }, uN: { value: N } }, depthTest: false, depthWrite: false })); m.frustumCulled = false; quad.add(m); renderer.setRenderTarget(out); renderer.render(quad, qCam); const px = new Uint8Array(W * j.rows * 4); renderer.readRenderTargetPixels(out, 0, 0, W, j.rows, px); quad.remove(m); m.geometry.dispose(); m.material.dispose(); out.dispose();
+    const v = V3(); for (const t of j.targets) smooth(t, px);
+    for (const t of j.targets) { const A = t.out.array, P = t.geo.attributes.position, n = P.count; for (let i = 0; i < n; i++) { const q = (t.base + i) * 4, g = px[q + 1]; A[i * 4] = px[q]; A[i * 4 + 1] = g; let id = t.own ?? 0; if (t.own === undefined && g > 1) { v.fromBufferAttribute(P, i).applyMatrix4(t.matrix); let best = 1e9; j.homes.forEach((h, k) => { const d = v.distanceToSquared(h); if (d < best) { best = d; id = k; } }); } A[i * 4 + 2] = id; A[i * 4 + 3] = t.own === undefined ? 0 : 255; } t.out.needsUpdate = true; } stop(); }
+  // 壁は広くて平らなので、数え方のムラが目立つ。となりの点とならして、なめらかにする
+  function smooth(t, px) { const M = t.geo.attributes.aMat, I = t.geo.index?.array; if (!M || !I) return; const E = []; for (let i = 0; i < I.length; i += 3) if (M.getY(I[i]) === 7) E.push(I[i], I[i + 1], I[i + 2]); if (!E.length) return; const n = M.count, s = new Float32Array(n), c = new Float32Array(n), a = Float32Array.from({ length: n }, (_, i) => px[(t.base + i) * 4]); for (let k = 0; k < 3; k++) { s.fill(0); c.fill(0); for (let i = 0; i < E.length; i += 3) for (let e = 0; e < 3; e++) { const p = E[i + e], q = E[i + (e + 1) % 3]; s[p] += a[q]; c[p]++; s[q] += a[p]; c[q]++; } for (let i = 0; i < n; i++) if (c[i]) a[i] = a[i] * 0.4 + 0.6 * s[i] / c[i]; } for (let i = 0; i < n; i++) if (c[i]) px[(t.base + i) * 4] = Math.round(a[i]); }
+  return { ok, N, start, step, stop, get busy() { return !!job; } };
+}
