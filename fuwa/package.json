@@ -6,7 +6,8 @@
     "bake": "node tools/bake.mjs",
     "build": "node tools/build.mjs",
     "shot": "node tools/shot.mjs",
-    "item": "node tools/item.mjs"
+    "item": "node tools/item.mjs",
+    "pack": "node tools/pack.mjs"
   },
   "dependencies": {
     "three": "0.185.0"
