@@ -18,7 +18,7 @@ const ROOMFN = /* glsl */`precision highp sampler3D;
 #endif
 precision highp sampler2DShadow;
 uniform sampler3D uVox; uniform sampler2DShadow uShadowR; uniform sampler2D uTex, uFelt, uAO, uBoucle, uKnit, uScreen; uniform mat4 uShadowRMat;
-uniform vec3 uPal[10], uSkyA, uSkyB, uSnow; uniform float uGlow, uFloor, uBad, uPick, uTime, uPix, uFade; uniform vec4 uMon; uniform vec4 uFuwa; uniform vec2 uFuwaRot;
+uniform vec3 uPal[10], uSkyA, uSkyB, uSnow; uniform float uGlow, uFloor, uBad, uPick, uTime, uPix, uFade; uniform vec2 uStar; uniform vec4 uMon; uniform vec4 uFuwa; uniform vec2 uFuwaRot;
 float vox(vec3 p,float l){ return textureLod(uVox, vec3((p.x+4.)/8., p.y/4.5, (p.z+4.)/8.), l).r; }
 float ign(vec2 p){ return fract(52.9829189*fract(dot(p,vec2(.06711056,.00583715)))); }
 float shadowRoom(vec3 wp, float rnd){
@@ -113,13 +113,13 @@ void main(){
   vec3 H=normalize(uKeyDir+V), R=reflect(-V,N); float nv=clamp(dot(N,V),0.,1.), fr=pow(1.-nv,5.);
   if(gloss>.01) c+=gloss*(uKeyCol*sh*pow(max(0.,dot(N,H)),mix(24.,90.,gloss))*.7+ambient(R)*ao*(.10+.9*fr)*.55);
   c+=fuzz*alb*pow(1.-nv,3.)*ambient(N)*ao;
-  if(ty==5){ float g=min(uGlow*1.25,1.); c=mix(c,mix(vec3(1.05,.62,.30),vec3(1.36,1.12,.78),pow(nv,1.6)*(vM.z>.5?.62:1.))*mix(1.,vT,.6),.25+.7*g); }   // 明かり: まん中は白く、ふちは橙
+  if(ty==5){ float g=min(uGlow*1.25,1.); vec3 e=mix(vec3(1.05,.62,.30),vec3(1.40,1.14,.78),pow(nv,1.6))*mix(1.,vT,.6); if(vM.z>.5){ float s=exp(-dot(vO.yz-uStar.xy,vO.yz-uStar.xy)*34.); e=mix(vec3(1.0,.52,.14),vec3(1.5,1.22,.74),s)*mix(.80,1.04,nv); } c=mix(c,e,.25+.7*g); }   // 明かり: まん中は白く、ふちは橙。vM.z=1 は星
   c=mix(c,vec3(.95,.25,.18),uBad*.45); c+=uPick*vec3(.10,.075,.03)*(1.+2.*pow(1.-nv,2.));
   o=enc(c);
 }`;
 // 光のにじみ（いつもカメラを向く四角に、中心ほど明るい円を足す）
-export const haloVert = /* glsl */`precision highp float; in vec3 position; in vec4 iP; in vec4 iC; uniform mat4 modelMatrix,viewMatrix,projectionMatrix; uniform vec3 uCam; out vec2 vU; out vec4 vC; void main(){ vec3 p=(modelMatrix*vec4(iP.xyz,1.)).xyz, d=normalize(uCam-p); vec4 v=viewMatrix*vec4(p+d*min(iP.w*.55,.35),1.); v.xy+=position.xy*iP.w; vU=position.xy; vC=iC; gl_Position=projectionMatrix*v; }`;
-export const haloFrag = /* glsl */`precision highp float; in vec2 vU; in vec4 vC; uniform vec2 uHalo; out vec4 o; void main(){ float d=dot(vU,vU); if(d>1.) discard; float g=pow(1.-d,2.)*(.35+.65*exp(-d*7.)); o=vec4(vC.rgb*g*(vC.a<.5?uHalo.x:vC.a<1.5?uHalo.y:1.),0.); }`;
+export const haloVert = /* glsl */`precision highp float; in vec3 position; in vec4 iP; in vec4 iC; uniform mat4 modelMatrix,viewMatrix,projectionMatrix; uniform vec3 uCam; out vec2 vU; out vec4 vC; out float vA; void main(){ vA=iC.a>=2.?.12:iP.w<.32?.15:.72; vec3 p=(modelMatrix*vec4(iP.xyz,1.)).xyz, d=normalize(uCam-p); vec4 v=viewMatrix*vec4(p+d*min(iP.w*.55,.35),1.); v.xy+=position.xy*iP.w; vU=position.xy; vC=iC; gl_Position=projectionMatrix*v; }`;
+export const haloFrag = /* glsl */`precision highp float; in vec2 vU; in vec4 vC; in float vA; uniform vec2 uHalo; out vec4 o; void main(){ float d=dot(vU,vU); if(d>1.) discard; float g=pow(1.-d,2.)*(.35+.65*exp(-d*7.))*fract(vC.a)*(vC.a<1.?uHalo.x:vC.a<2.?uHalo.y:1.); o=vec4(vC.rgb*g,g*vA); }`; // 光源のそばは明るさを足し、まわりは明かりの色に近づける（白く飛ばさない）。vC.a: 整数部=種類（豆電球・ランプ・いつも）、小数部=強さ
 export const floorShadowFrag = /* glsl */`precision highp float; in vec2 vU; out vec4 o; uniform float uK; float bx(vec2 p,vec2 c,vec2 h){ vec2 d=abs(p-c)-h; return length(max(d,0.))+min(max(d.x,d.y),0.); } void main(){ float a=.34*exp(-max(0.,bx(vU,vec2(-.12),vec2(3.5)))/.28)+.20*exp(-max(0.,bx(vU,vec2(-1.1,.2),vec2(3.1,3.2)))/.85); o=vec4(vec3(.50,.36,.26),a*uK*smoothstep(7.5,4.5,max(abs(vU.x),abs(vU.y)))); }`;
 export const floorShadowVert = /* glsl */`precision highp float; in vec3 position; uniform mat4 viewMatrix,projectionMatrix; out vec2 vU; void main(){ vU=position.xz; gl_Position=projectionMatrix*viewMatrix*vec4(position,1.); }`;
 // 雪景色の絵（窓の外と、モニターで共通）。house=1 で、明かりのついた家も描く
@@ -240,8 +240,8 @@ export function voxAt(tex, x, y, z) { const i = Math.floor((x + 4) / 0.125), j =
 const tint = (r, g, b) => (x, y, z) => { const e = LIGHT.env(x, y, z); return [e[0] * r, e[1] * g, e[2] * b]; };
 const col = (h, k = 1) => { const c = new THREE.Color(h); return new THREE.Vector3(c.r * k, c.g * k, c.b * k); };
 export const HOURS = {
-  day: { sh: computeSH(tint(1.03, 0.985, 0.95)), key: new THREE.Vector3(0.57, 0.53, 0.485), sunDir: new THREE.Vector3(-0.70, 0.64, 0.30).normalize(), sun: new THREE.Vector3(1.0, 0.82, 0.57), hero: new THREE.Vector3(0, 0, 0), lamp: 0.22, bulbs: 0.4, sky: ['#9cc4e8', '#dcebf6', '#f7fafd'], stars: 0, bg: '#f7ece1' },
-  dusk: { sh: computeSH(tint(0.90, 0.745, 0.64)), key: new THREE.Vector3(0.48, 0.36, 0.27), sunDir: new THREE.Vector3(-0.76, 0.42, 0.40).normalize(), sun: new THREE.Vector3(1.3, 0.62, 0.27), hero: new THREE.Vector3(0.04, 0.03, 0.02), lamp: 0.6, bulbs: 0.8, sky: ['#7f8fc0', '#ffc59a', '#f3cdbb'], stars: 0.15, bg: '#f2dac1' },
-  night: { sh: computeSH(tint(1.0, 0.86, 0.765)), key: new THREE.Vector3(0.56, 0.47, 0.395), sunDir: new THREE.Vector3(-0.70, 0.64, 0.30).normalize(), sun: new THREE.Vector3(0.02, 0.03, 0.06), hero: new THREE.Vector3(0.05, 0.055, 0.06), lamp: 0.72, bulbs: 0.8, sky: ['#1c2c66', '#4a64ad', '#8ea6dc'], stars: 1, bg: '#f6e7da' },
+  day: { sh: computeSH(tint(1.04, 0.955, 0.87)), key: new THREE.Vector3(0.58, 0.515, 0.435), sunDir: new THREE.Vector3(-0.70, 0.64, 0.30).normalize(), sun: new THREE.Vector3(1.0, 0.82, 0.57), hero: new THREE.Vector3(0, 0, 0), lamp: 0.55, bulbs: 0.75, sky: ['#9cc4e8', '#dcebf6', '#f7fafd'], stars: 0, bg: '#f8eadb' },
+  dusk: { sh: computeSH(tint(0.91, 0.72, 0.575)), key: new THREE.Vector3(0.49, 0.35, 0.235), sunDir: new THREE.Vector3(-0.76, 0.42, 0.40).normalize(), sun: new THREE.Vector3(1.3, 0.62, 0.27), hero: new THREE.Vector3(0.04, 0.03, 0.02), lamp: 0.85, bulbs: 1.0, sky: ['#7f8fc0', '#ffc59a', '#f3cdbb'], stars: 0.15, bg: '#f3d6b8' },
+  night: { sh: computeSH(tint(0.97, 0.785, 0.645)), key: new THREE.Vector3(0.545, 0.43, 0.33), sunDir: new THREE.Vector3(-0.70, 0.64, 0.30).normalize(), sun: new THREE.Vector3(0.02, 0.03, 0.06), hero: new THREE.Vector3(0.05, 0.055, 0.06), lamp: 1.0, bulbs: 1.0, sky: ['#1c2c66', '#4a64ad', '#8ea6dc'], stars: 1, bg: '#f7e5d2' },
 };
 for (const h of Object.values(HOURS)) { h.skyV = h.sky.map(c => col(c)); h.bgV = col(h.bg); }

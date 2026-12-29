@@ -7,7 +7,7 @@ import { furTexture, feltTexture, rng } from '../data.js';
 import { boucleTexture, knitTexture } from './soft.js';
 import { LIGHT } from '../light.js';
 import * as W from './world.js';
-import { CATALOG, PROPS, geometryOf, paletteOf, rugH, tufts, tuftSource, MONITOR } from './furniture.js';
+import { CATALOG, PROPS, geometryOf, paletteOf, rugH, tufts, tuftSource, MONITOR, PC_LIGHT } from './furniture.js';
 import bytes from '../../assets/fuwa.bin';
 import meta from '../../assets/fuwa.json';
 import lodBytes from '../../assets/fuwa_lod.bin';
@@ -24,7 +24,7 @@ const V3 = (x = 0, y = 0, z = 0) => new THREE.Vector3(x, y, z), F = v => ({ valu
 const KEY_YAW = 0.62, L = V3(...LIGHT.dir).normalize().applyAxisAngle(V3(0, 1, 0), KEY_YAW);
 const U = { uCam: F(camera.position), uKeyDir: F(L), uKeyCol: F(V3()), uSH: F(Array.from({ length: 9 }, () => V3())), uEnvRot: F(new THREE.Matrix3().setFromMatrix4(new THREE.Matrix4().makeRotationY(-KEY_YAW))),
   uShadowMat: F(new THREE.Matrix4()), uShadow: F(null), uShadowSoft: F(0.011), uShadowBias: F(0.0045), uShadowAmt: F(0.8), uFrame: F(0), uPix: F(0.001),
-  uSunDir: F(V3(0, 1, 0)), uSunCol: F(V3()), uPtPos: F([V3(0, -9, 0), V3(0, -9, 0), V3(0, -9, 0)]), uPtCol: F([V3(), V3(), V3()]), uRoomLit: F(V3(1, 1, 1)), uHero: F(V3()), uWin: F(new THREE.Vector4(W.WIN.z, W.WIN.y, W.WIN.w, W.WIN.h)) };
+  uSunDir: F(V3(0, 1, 0)), uSunCol: F(V3()), uPtPos: F([0, 1, 2, 3].map(() => V3(0, -9, 0))), uPtCol: F([0, 1, 2, 3].map(() => V3())), uRoomLit: F(V3(1, 1, 1)), uHero: F(V3()), uWin: F(new THREE.Vector4(W.WIN.z, W.WIN.y, W.WIN.w, W.WIN.h)) };
 const depthRT = n => new THREE.WebGLRenderTarget(n, n, { depthTexture: new THREE.DepthTexture(n, n, THREE.UnsignedIntType), minFilter: THREE.NearestFilter, magFilter: THREE.NearestFilter });
 const fuwaRT = depthRT(mobile ? 1024 : 2048), roomRT = depthRT(mobile ? 1536 : 2560); { const d = roomRT.depthTexture; d.compareFunction = THREE.LessEqualCompare; d.minFilter = d.magFilter = THREE.LinearFilter; } U.uShadow.value = fuwaRT.depthTexture;
 const fuwaCam = new THREE.OrthographicCamera(-1.55, 1.55, 1.55, -1.55, 1, 7), roomCam = new THREE.OrthographicCamera(-5.2, 5.2, 5.2, -5.2, 1, 17);
@@ -36,13 +36,13 @@ const fuwa = createFuwa(bytes, meta, U, mobile, { ROOM: 1 }, mobile ? lodIdx : n
 // ---- 部屋の素材
 const tex = d => { const t = new THREE.DataTexture(d, 512, 512); t.wrapS = t.wrapT = THREE.RepeatWrapping; t.minFilter = THREE.LinearMipmapLinearFilter; t.magFilter = THREE.LinearFilter; t.generateMipmaps = true; t.anisotropy = mobile ? 2 : 8; t.needsUpdate = true; return t; };
 const vox = W.makeVoxels(), ground = new THREE.DataTexture(new Uint8Array(bytes.buffer, bytes.byteOffset + meta.sec.ground[0], meta.sec.ground[1]).slice(), 160, 160, THREE.RGFormat); ground.minFilter = ground.magFilter = THREE.LinearFilter; ground.needsUpdate = true;
-const R = { ...U, uTime: F(3.2), uVox: F(vox), uShadowR: F(roomRT.depthTexture), uShadowRMat: F(new THREE.Matrix4().multiplyMatrices(roomCam.projectionMatrix, roomCam.matrixWorldInverse)), uTex: F(tex(furTexture())), uFelt: F(tex(feltTexture())), uAO: F(ground), uHalo: F(new THREE.Vector2()), uBoucle: F(tex(boucleTexture(rng(41)))), uKnit: F(tex(knitTexture(rng(42)))), uScreen: F(null), uMon: F(new THREE.Vector4(...MONITOR.rect)), uGlow: F(0.2), uFloor: F(0), uFuwa: F(new THREE.Vector4(0, 0, 0, 1)), uFuwaRot: F(new THREE.Vector2(1, 0)), uSkyA: F(V3()), uSkyB: F(V3()), uSnow: F(V3()), uStars: F(0) };
+const R = { ...U, uTime: F(3.2), uVox: F(vox), uShadowR: F(roomRT.depthTexture), uShadowRMat: F(new THREE.Matrix4().multiplyMatrices(roomCam.projectionMatrix, roomCam.matrixWorldInverse)), uTex: F(tex(furTexture())), uFelt: F(tex(feltTexture())), uAO: F(ground), uHalo: F(new THREE.Vector2()), uBoucle: F(tex(boucleTexture(rng(41)))), uKnit: F(tex(knitTexture(rng(42)))), uScreen: F(null), uStar: F(new THREE.Vector2(3.473, -2.74)), uMon: F(new THREE.Vector4(...MONITOR.rect)), uGlow: F(0.2), uFloor: F(0), uFuwa: F(new THREE.Vector4(0, 0, 0, 1)), uFuwaRot: F(new THREE.Vector2(1, 0)), uSkyA: F(V3()), uSkyB: F(V3()), uSnow: F(V3()), uStars: F(0) };
 const roomMat = (pal, u = {}, frag = W.roomFrag, o = {}) => new THREE.RawShaderMaterial({ glslVersion: THREE.GLSL3, vertexShader: W.roomVert, fragmentShader: frag, side: THREE.DoubleSide, defines: { ROOM: 1, RT: mobile ? 5 : 14, ...(mobile && { LITE: 1 }), ...o.defines }, uniforms: { ...R, uPal: F(pal), uBad: F(0), uPick: F(0), ...u }, ...(o.glass && { transparent: true, depthWrite: false }) });
 const depthMat = new THREE.RawShaderMaterial({ glslVersion: THREE.GLSL3, vertexShader: W.roomVert, fragmentShader: S.depthFrag, side: THREE.DoubleSide, defines: { SHADOW: 1 }, uniforms: U });
 const hex = h => { const c = new THREE.Color(h); return V3(c.r, c.g, c.b); };
 
 const raw = (v, f, u, o) => new THREE.RawShaderMaterial({ glslVersion: THREE.GLSL3, vertexShader: v, fragmentShader: f, uniforms: u, transparent: true, depthWrite: false, ...o });
-function halo(P, C) { const H = new THREE.InstancedBufferGeometry(); H.setAttribute('position', new THREE.Float32BufferAttribute([-1, -1, 0, 1, -1, 0, 1, 1, 0, -1, 1, 0], 3)); H.setIndex([0, 1, 2, 0, 2, 3]); H.setAttribute('iP', new THREE.InstancedBufferAttribute(new Float32Array(P), 4)); H.setAttribute('iC', new THREE.InstancedBufferAttribute(new Float32Array(C), 4)); H.instanceCount = P.length / 4; const h = new THREE.Mesh(H, raw(W.haloVert, W.haloFrag, { uCam: U.uCam, uHalo: R.uHalo }, { blending: THREE.CustomBlending, blendSrc: THREE.OneFactor, blendDst: THREE.OneFactor })); h.frustumCulled = false; h.renderOrder = 8; return h; }
+function halo(P, C) { const H = new THREE.InstancedBufferGeometry(); H.setAttribute('position', new THREE.Float32BufferAttribute([-1, -1, 0, 1, -1, 0, 1, 1, 0, -1, 1, 0], 3)); H.setIndex([0, 1, 2, 0, 2, 3]); H.setAttribute('iP', new THREE.InstancedBufferAttribute(new Float32Array(P), 4)); H.setAttribute('iC', new THREE.InstancedBufferAttribute(new Float32Array(C), 4)); H.instanceCount = P.length / 4; const h = new THREE.Mesh(H, raw(W.haloVert, W.haloFrag, { uCam: U.uCam, uHalo: R.uHalo }, { blending: THREE.CustomBlending, blendSrc: THREE.OneFactor, blendDst: THREE.OneMinusSrcAlphaFactor })); h.frustumCulled = false; h.renderOrder = 8; return h; }
 const style = { wall: 0, floor: 0, curtain: 0 }, shellPal = Array.from({ length: 10 }, () => V3());
 function applyStyle() { const set = (i, h) => shellPal[i].copy(hex(h)); set(0, W.STYLE.wall[style.wall][1]); set(1, '#fbf4ee'); set(2, W.STYLE.floor[style.floor][1]); set(3, '#b9c4d6'); set(4, W.STYLE.curtain[style.curtain]); set(5, '#e9bb87'); set(8, '#f7dfc3'); set(9, '#f3bba9'); set(6, '#ffe0a0'); set(7, '#93b05c'); R.uFloor.value = W.STYLE.floor[style.floor][2]; }
 applyStyle();
@@ -51,7 +51,9 @@ const walls = { left: { set: [], fade: 1 }, back: { set: [], fade: 1 } };
 function wallMesh(g, w, pal, frag) { const m = new THREE.Mesh(g, roomMat(pal, {}, frag)); m.renderOrder = 3; scene.add(m); if (w) { const u = F(1); m.userData = { solid: m.material, clear: roomMat(pal, { uFade: u }, frag, { defines: { FADE: 1 } }), u }; walls[w].set.push(m); } return m; }
 function stepWalls(dt) { for (const [k, axis] of [['left', 'x'], ['back', 'z']]) { const w = walls[k], to = camera.position[axis] < -W.RS - 0.02 ? 0 : 1; w.fade += Math.max(-dt / 0.28, Math.min(dt / 0.28, to - w.fade)); for (const m of w.set) { m.visible = w.fade > 0.01; if (m.userData.u) { m.material = w.fade < 1 ? m.userData.clear : m.userData.solid; m.userData.u.value = w.fade; } else m.visible = w.fade > 0.5; } } }
 { const sh = W.shell(), gl = W.garland(); wallMesh(sh.floor, null, shellPal); wallMesh(sh.left, 'left', shellPal); wallMesh(sh.back, 'back', shellPal); wallMesh(gl, 'left', [hex('#ffe6bf'), hex('#e8d5bd'), ...shellPal.slice(2)]);
-  const P = [], C = [], spot = (p, r, c, k) => { P.push(...p, r); C.push(...c, k); }, warm = [0.20, 0.115, 0.04]; for (const p of gl.userData.spots) spot(p, 0.13, warm, 0); spot([-W.RS + 0.2, W.WIN.y - W.WIN.h + 0.42, W.WIN.z + W.WIN.w - 0.14], 0.8, [0.16, 0.095, 0.035], 1); spot([-W.RS + 0.24, 3.47, -2.74], 0.7, [0.13, 0.08, 0.03], 1);
+  const P = [], C = [], spot = (p, r, c, kind, k) => { P.push(...p, r); C.push(...c, kind + k); }, warm = [1.0, 0.66, 0.30], deep = [1.0, 0.72, 0.40]; // [場所, 大きさ, 色, 種類, 強さ]
+  gl.userData.spots.forEach((p, i) => { spot(p, 0.16, warm, 0, 0.36); if (i % 5 === 2) spot(p, 0.66, deep, 0, 0.26); }); // 1つずつの光と、まわりの大きなにじみ
+  spot([-W.RS + 0.2, W.WIN.y - W.WIN.h + 0.42, W.WIN.z + W.WIN.w - 0.14], 0.95, deep, 1, 0.42); spot([-W.RS + 0.2, W.WIN.y - W.WIN.h + 0.42, W.WIN.z + W.WIN.w - 0.14], 0.31, warm, 1, 0.30); spot([-W.RS + 0.24, 3.47, -2.74], 1.0, deep, 1, 0.34); spot([-W.RS + 0.24, 3.47, -2.74], 0.31, [1.0, 0.70, 0.36], 1, 0.10);
   { const h = halo(P, C); scene.add(h); walls.left.set.push(h); h.userData = {}; }
   const fs = new THREE.Mesh(new THREE.PlaneGeometry(16, 16).rotateX(-Math.PI / 2).translate(0, -0.31, 0), raw(W.floorShadowVert, W.floorShadowFrag, { uK: F(1) }, {})); fs.frustumCulled = false; fs.renderOrder = 0; scene.add(fs);
   const v = new THREE.PlaneGeometry(2 * W.WIN.w, 2 * W.WIN.h); v.setAttribute('aMat', new THREE.Float32BufferAttribute(new Float32Array(16), 4)); const win = wallMesh(v, 'left', shellPal, W.viewFrag); win.position.set(-W.RS - 0.12, W.WIN.y, W.WIN.z); win.rotation.y = Math.PI / 2; win.renderOrder = 4; }
@@ -76,8 +78,9 @@ const COVER = { bed: [1.0, 1.42], shelf: [0.95, 0.2], chair: [0.52, 0.52], cushi
 function hideTufts() { for (const it of items) { const f = it.mesh.userData.tuft; if (!f || !CATALOG[it.id].flat) continue; const on = items.filter(o => COVER[o.id]), c = Math.cos(it.rot), s = Math.sin(it.rot), under = i => { const a = f.src.A[i * 4], b = f.src.A[i * 4 + 2], X = it.x + a * c + b * s, Z = it.z - a * s + b * c; return on.some(o => { const C = Math.cos(o.rot), Q = Math.sin(o.rot), dx = X - o.x, dz = Z - o.z; return Math.abs(dx * C - dz * Q) < COVER[o.id][0] && Math.abs(dx * Q + dz * C) < COVER[o.id][1]; }); }; let k = 0; const put = i => { for (const [n, q] of [['A', 4], ['Q', 3], ['B', 3]]) for (let e = 0; e < q; e++) f.cur[n][k * q + e] = f.src[n][i * q + e]; k++; }; for (let i = 0; i < f.all; i++) if (!under(i)) put(i); f.n = k; for (const [g, n] of [[f.G, 'iA'], [f.G, 'iN'], [f.G, 'iB'], [f.pg, 'position'], [f.pg, 'iN'], [f.pg, 'iB']]) g.attributes[n].needsUpdate = true; } }
 function refresh() { // 家具の影と、まわりの暗さを計算し直す（動かした時だけ）
   rev++; hideTufts(); W.bakeVoxels(vox, items); renderer.setRenderTarget(roomRT); renderer.clear(); renderer.render(sRoom, roomCam);
-  lights = [{ p: V3(-W.RS + 0.42, W.WIN.y - W.WIN.h + 0.5, W.WIN.z + W.WIN.w - 0.14), color: [1.0, 0.68, 0.38], power: 1 }, { p: V3(-W.RS + 0.42, 3.42, -2.74), color: [1.0, 0.70, 0.42], power: 0.5 }, { p: V3(-W.RS + 0.6, W.WIN.y + 0.3, W.WIN.z), color: [1.0, 0.70, 0.40], power: 0.35, bulbs: true }]; // 窓台のランプ、星のランプ、豆電球
-  U.uPtPos.value.forEach((v, k) => v.copy(lights[k].p));
+  lights = [{ p: V3(-W.RS + 0.42, W.WIN.y - W.WIN.h + 0.5, W.WIN.z + W.WIN.w - 0.14), color: [1.0, 0.52, 0.19], power: 0.8 }, { p: V3(-W.RS + 0.42, 3.42, -2.74), color: [1.0, 0.52, 0.19], power: 0.55 }, { p: V3(-W.RS + 0.6, W.WIN.y + 0.3, W.WIN.z), color: [1.0, 0.52, 0.19], power: 0.38, bulbs: true }]; // 窓台のランプ、星のランプ、豆電球
+  const pc = items.find(i => i.id === 'desk'); if (pc) lights.push({ p: V3(...PC_LIGHT).applyAxisAngle(V3(0, 1, 0), pc.rot).add(V3(pc.x, 0, pc.z)), color: [0.30, 0.58, 1.0], power: 1.15, always: true }); // PCの青白い光。机と一緒に動く
+  lights.forEach((l, k) => U.uPtPos.value[k].copy(l.p));
 }
 const Q = Math.PI / 2;
 export const DEFAULT = [ // もらった部屋の絵の配置
@@ -92,8 +95,8 @@ const cur = { key: V3(), hero: V3(), sun: V3(), sunDir: V3(), lamp: 0, bulbs: 0,
 function setHour(h, k = 1) { hour = h; const a = W.HOURS[h]; cur.key.lerp(a.key, k); cur.hero.lerp(a.hero, k); cur.sun.lerp(a.sun, k); cur.sunDir.lerp(a.sunDir, k).normalize(); cur.lamp += (a.lamp - cur.lamp) * k; cur.stars += (a.stars - cur.stars) * k; cur.bulbs += (a.bulbs - cur.bulbs) * k; cur.bg.lerp(a.bgV, k); cur.sky.forEach((v, i) => v.lerp(a.skyV[i], k)); cur.sh.forEach((v, i) => v.lerp(a.sh[i], k)); }
 function applyHour(t) {
   U.uKeyCol.value.copy(cur.key); U.uHero.value.copy(cur.hero); U.uSunCol.value.copy(cur.sun); U.uSunDir.value.copy(cur.sunDir); U.uSH.value.forEach((v, i) => v.copy(cur.sh[i])); R.uGlow.value = cur.lamp; R.uHalo.value.set(cur.bulbs, cur.lamp); R.uSkyA.value.copy(cur.sky[0]); R.uSkyB.value.copy(cur.sky[1]); R.uSnow.value.copy(cur.sky[2]); R.uStars.value = cur.stars;
-  lights.forEach((l, i) => { const f = l.bulbs ? cur.bulbs : cur.lamp; U.uPtCol.value[i].set(...l.color).multiplyScalar(l.power * f); });
-  for (let i = lights.length; i < 3; i++) U.uPtCol.value[i].set(0, 0, 0);
+  lights.forEach((l, i) => { const f = l.always ? 1 : l.bulbs ? cur.bulbs : cur.lamp; U.uPtCol.value[i].set(...l.color).multiplyScalar(l.power * f); });
+  for (let i = lights.length; i < 4; i++) U.uPtCol.value[i].set(0, 0, 0);
 }
 export const hourNow = (d = new Date()) => { const h = d.getHours() + d.getMinutes() / 60; return h < 5.5 || h >= 18.5 ? 'night' : h >= 16 || h < 6.5 ? 'dusk' : 'day'; };
 
