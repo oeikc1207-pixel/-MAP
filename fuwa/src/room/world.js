@@ -18,7 +18,7 @@ const ROOMFN = /* glsl */`precision highp sampler3D;
 #endif
 precision highp sampler2DShadow;
 uniform sampler3D uVox; uniform sampler2DShadow uShadowR; uniform sampler2D uTex, uFelt, uAO, uBoucle, uKnit, uScreen; uniform mat4 uShadowRMat;
-uniform vec3 uPal[10], uSkyA, uSkyB, uSnow; uniform float uGlow, uFloor, uBad, uPick, uTime, uPix, uFade; uniform vec2 uStar; uniform vec4 uMon; uniform vec4 uFuwa; uniform vec2 uFuwaRot;
+uniform vec3 uPal[10], uSkyA, uSkyB, uSnow; uniform mat4 uDesk; uniform float uGlow, uFloor, uBad, uPick, uTime, uPix, uFade; uniform vec2 uStar; uniform vec4 uMon; uniform vec4 uFuwa; uniform vec2 uFuwaRot;
 float vox(vec3 p,float l){ return textureLod(uVox, vec3((p.x+4.)/8., p.y/4.5, (p.z+4.)/8.), l).r; }
 float ign(vec2 p){ return fract(52.9829189*fract(dot(p,vec2(.06711056,.00583715)))); }
 float shadowRoom(vec3 wp, float rnd){
@@ -99,9 +99,11 @@ void main(){
 #ifdef FADE
   if(ign(gl_FragCoord.xy)>uFade) discard;
 #endif
-  int ty=int(vM.y+.5); vec3 alb=uPal[int(vM.x+.5)]*vT; float gloss=0., fuzz=0., rnd=ign(gl_FragCoord.xy);
+  int ty=int(vM.y+.5); vec3 alb=uPal[int(vM.x+.5)]*vT; float meshHole=0., gloss=0., fuzz=0., rnd=ign(gl_FragCoord.xy);
   // 光っている部品・モニター・ガラスは、影も光も計算せずに終わる
-  if(ty==8){ if(vM.z>.5) alb*=.58+.46*abs(dot(N,normalize(V+vec3(.25,.45,.1)))); o=enc(alb*.98); return; }   // vM.z=1: 光を受けている部品（向きで明るさが変わる）
+  if(ty==8){ if(vM.z>.5){ vec3 n0=normalize(vNo); alb*=.44+.30*max(0.,n0.y)+.18*max(0.,-n0.y)+.24*max(0.,dot(n0,vec3(-.55,0.,.83)))+.20*abs(dot(N,V)); // ファンの光が、上下と前から当たる
+    if(vM.z>1.5){ vec3 a0=abs(n0); vec2 g=(a0.x>.5?vO.zy:a0.y>.5?vO.xz:vO.xy)/.0125, c0=floor(g), f=fract(g)-.5; float r0=hash1(c0*1.37+3.), pw=uPix*length(uCam-vW)/.0125, d=r0<.36?abs(f.x):r0<.7?abs(f.y):abs(f.x+f.y)*.707; alb+=vec3(.055,.075,.115)*(smoothstep(.15+pw,.05,d)*step(.22,fract(r0*7.31))+1.6*smoothstep(.20+pw,.12,length(f))*step(.80,fract(r0*13.7)))*clamp(1.6-pw*2.,0.,1.); } } // vM.z=2: 基板の細い配線
+    o=enc(alb*.98); return; }   // vM.z=1: 光を受けている部品（向きで明るさが変わる）
   if(ty==11){ vec3 c; vec2 u=(vO.xy-vec2(uMon.x,uMon.y))/uMon.zw; c=texture(uScreen,u+.5).rgb; c=c*c*2.; c+=.05*ambient(reflect(-V,N));  o=enc(c); return; }
   if(ty==12){ vec3 R=reflect(-V,N), H=normalize(uKeyDir+V); float nv=clamp(dot(N,V),0.,1.), fr=pow(1.-nv,5.); o=vec4(enc(ambient(R)*1.1+uKeyCol*pow(max(0.,dot(N,H)),60.)).rgb, .07+.5*fr+(vM.z>.5?.10+.5*pow(1.-nv,2.2):0.)); return; }
   vec3 q=vO, an=abs(No);
@@ -123,13 +125,16 @@ void main(){
     float h=hx.r*b.x+hy.r*b.y+hz.r*b.z; vec3 g=vec3(0.,hx.b-.5,hx.g-.5)*b.x+vec3(hy.g-.5,0.,hy.b-.5)*b.y+vec3(hz.g-.5,hz.b-.5,0.)*b.z;
     bool plain=ty==9&&vM.z<.5; vec3 No2=normalize(No-g*(plain?.55:ty==9?1.5:1.6)); N=normalize(N+(No2-No)); alb*=plain?mix(vec3(.945,.915,.875),vec3(1.075,1.07,1.06),smoothstep(.04,.62,fl))*mix(.92,1.03,h):(ty==9?mix(vec3(.76,.66,.56),vec3(1.07,1.06,1.05),smoothstep(.12,.80,h)):mix(vM.z<.5||vM.z>1.5?vec3(.60,.52,.45):vec3(.80,.74,.69),vec3(1.08,1.07,1.06),smoothstep(.08,.8,h))); fuzz=.2; }
   else if(ty==3){ fuzz=.1; gloss=.05; } else if(ty==4) gloss=.5; else if(ty==0){ gloss=.12;
-    if(vM.z>1.5){ vec2 m=(an.y>.5?q.xz:an.x>.5?q.zy:q.xy)/.0145; m.x+=.5*mod(floor(m.y),2.); float pw=uPix*length(uCam-vW)/.0145, dt=1.-smoothstep(.30-pw*.5,.36+pw*.5,length(fract(m)-.5)); alb*=1.-.52*mix(dt,.33,smoothstep(.35,.9,pw)); } }   // 網目のパネル
+    if(vM.z>1.5){ // 網目: 穴の奥を、見る角度に合わせてずらすと、本当にあいているように見える
+      vec3 vt=transpose(mat3(uDesk))*V; vec2 m=(an.y>.5?q.xz:an.x>.5?q.zy:q.xy)/.0145, vv=an.y>.5?vt.xz:an.x>.5?vt.zy:vt.xy; float vz=max(.35,an.y>.5?abs(vt.y):an.x>.5?abs(vt.x):abs(vt.z)); m.x+=.5*mod(floor(m.y),2.); vec2 f=fract(m)-.5; float pw=uPix*length(uCam-vW)/.0145/vz, h0=1.-smoothstep(.33-pw*.5,.38+pw*.5,length(f)), h1=1.-smoothstep(.26,.36,length(f-vv/vz*.24)), far=smoothstep(.20,.46,pw);
+      meshHole=mix(h0*mix(.55,1.,h1),.38,far); alb*=1.-(vM.z>2.5?.30:.80)*meshHole; } }   // 網目のパネル
   float ao, sh; vec3 c=roomShade(alb,N,vW,ty,rnd,ao,sh);
   // ---- つや、布の毛羽
   vec3 H=normalize(uKeyDir+V), R=reflect(-V,N); float nv=clamp(dot(N,V),0.,1.), fr=pow(1.-nv,5.);
   if(gloss>.01) c+=gloss*(uKeyCol*sh*pow(max(0.,dot(N,H)),mix(24.,90.,gloss))*.7+ambient(R)*ao*(.10+.9*fr)*.55);
   c+=fuzz*alb*pow(1.-nv,3.)*ambient(N)*ao;
   if(ty==5){ float g=min(uGlow*1.25,1.); vec3 e=mix(vec3(1.05,.62,.30),vec3(1.40,1.14,.78),pow(nv,1.6))*mix(1.,vT,.6); if(vM.z>.5){ float s=exp(-dot(vO.yz-uStar.xy,vO.yz-uStar.xy)*34.); e=mix(vec3(1.0,.52,.14),vec3(1.5,1.22,.74),s)*mix(.80,1.04,nv); } c=mix(c,e,.25+.7*g); }   // 明かり: まん中は白く、ふちは橙。vM.z=1 は星
+  if(vM.z>2.5&&ty==0) c=mix(c,uPal[3]*1.25,meshHole*.85);   // 奥のファンの光が、網の穴から見える
   c=mix(c,vec3(.95,.25,.18),uBad*.45); c+=uPick*vec3(.10,.075,.03)*(1.+2.*pow(1.-nv,2.));
   o=enc(c);
 }`;
