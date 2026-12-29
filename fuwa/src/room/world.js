@@ -86,7 +86,7 @@ void main(){
 #endif
   int ty=int(vM.y+.5); vec3 alb=uPal[int(vM.x+.5)]*vT; float gloss=0., fuzz=0., rnd=ign(gl_FragCoord.xy);
   // 光っている部品・モニター・ガラスは、影も光も計算せずに終わる
-  if(ty==8){ o=enc(alb*.98); return; }
+  if(ty==8){ if(vM.z>.5) alb*=.58+.46*abs(dot(N,normalize(V+vec3(.25,.45,.1)))); o=enc(alb*.98); return; }   // vM.z=1: 光を受けている部品（向きで明るさが変わる）
   if(ty==11){ vec3 c; vec2 u=(vO.xy-vec2(uMon.x,uMon.y))/uMon.zw; c=texture(uScreen,u+.5).rgb; c=c*c*2.; c+=.05*ambient(reflect(-V,N));  o=enc(c); return; }
   if(ty==12){ vec3 R=reflect(-V,N), H=normalize(uKeyDir+V); float nv=clamp(dot(N,V),0.,1.), fr=pow(1.-nv,5.); o=vec4(enc(ambient(R)*1.1+uKeyCol*pow(max(0.,dot(N,H)),60.)).rgb, .07+.5*fr+(vM.z>.5?.10+.5*pow(1.-nv,2.2):0.)); return; }
   vec3 q=vO, an=abs(No);
@@ -107,7 +107,8 @@ void main(){
     if(ty==9){ vec4 X=texture(uBoucle,u.zy), Y=texture(uBoucle,u.xz), Z=texture(uBoucle,u.xy); hx=X.rgb; hy=Y.rgb; hz=Z.rgb; fl=X.a*b.x+Y.a*b.y+Z.a*b.z; } else { hx=texture(uKnit,u.zy).rgb; hy=vM.z>1.5?texture(uKnit,u.zx).rbg:texture(uKnit,u.xz).rgb; hz=texture(uKnit,u.xy).rgb; }
     float h=hx.r*b.x+hy.r*b.y+hz.r*b.z; vec3 g=vec3(0.,hx.b-.5,hx.g-.5)*b.x+vec3(hy.g-.5,0.,hy.b-.5)*b.y+vec3(hz.g-.5,hz.b-.5,0.)*b.z;
     bool plain=ty==9&&vM.z<.5; vec3 No2=normalize(No-g*(plain?.55:ty==9?1.5:1.6)); N=normalize(N+(No2-No)); alb*=plain?mix(vec3(.945,.915,.875),vec3(1.075,1.07,1.06),smoothstep(.04,.62,fl))*mix(.92,1.03,h):(ty==9?mix(vec3(.76,.66,.56),vec3(1.07,1.06,1.05),smoothstep(.12,.80,h)):mix(vM.z<.5||vM.z>1.5?vec3(.60,.52,.45):vec3(.80,.74,.69),vec3(1.08,1.07,1.06),smoothstep(.08,.8,h))); fuzz=.2; }
-  else if(ty==3){ fuzz=.1; gloss=.05; } else if(ty==4) gloss=.5; else if(ty==0) gloss=.12;
+  else if(ty==3){ fuzz=.1; gloss=.05; } else if(ty==4) gloss=.5; else if(ty==0){ gloss=.12;
+    if(vM.z>1.5){ vec2 m=(an.y>.5?q.xz:an.x>.5?q.zy:q.xy)/.0145; m.x+=.5*mod(floor(m.y),2.); float pw=uPix*length(uCam-vW)/.0145, dt=1.-smoothstep(.30-pw*.5,.36+pw*.5,length(fract(m)-.5)); alb*=1.-.52*mix(dt,.33,smoothstep(.35,.9,pw)); } }   // 網目のパネル
   float ao, sh; vec3 c=roomShade(alb,N,vW,ty,rnd,ao,sh);
   // ---- つや、布の毛羽
   vec3 H=normalize(uKeyDir+V), R=reflect(-V,N); float nv=clamp(dot(N,V),0.,1.), fr=pow(1.-nv,5.);
