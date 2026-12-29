@@ -8,6 +8,7 @@ import { boucleTexture, knitTexture } from './soft.js';
 import { LIGHT } from '../light.js';
 import { applyPose, ZERO } from './pose.js';
 import { makeActor } from './act.js';
+import { coverGeometry } from './cover.js';
 import * as W from './world.js';
 import { CATALOG, PROPS, geometryOf, paletteOf, rugH, tufts, tuftSource, MONITOR, PC_LIGHT, PC, DS } from './furniture.js';
 import bytes from '../../assets/fuwa.bin';
@@ -76,6 +77,7 @@ function build(id, c) { const bed = id === 'bed' ? { BED: 1 } : {}, g = geometry
 function addItem(o) { const { m, u } = build(o.id, o.c), s = new THREE.Mesh(m.geometry, o.id === 'bed' ? bedDepth : depthMat), it = { ...o, mesh: m, shadow: s, u }; m.userData.item = it; scene.add(m); if (m.userData.pc) s.add(new THREE.Mesh(m.userData.pc[1].geometry, depthMat)); if (!CATALOG[o.id].flat) sRoom.add(s); items.push(it); place(it); return it; }
 // 手に持てる小物: うさぎ、じょうろ、マグ、本。world = 今ある場所。parts は本のように、部品が分かれている物
 function addProp(id, home, k = 1, ids = [id]) { const g = new THREE.Group(), sg = new THREE.Group(), parts = ids.map(n => { const { m } = build(n, 0), s = new THREE.Mesh(m.geometry, depthMat); g.add(m); sg.add(s); return [m, s]; }); g.matrixAutoUpdate = sg.matrixAutoUpdate = false; scene.add(g); sRoom.add(sg); const p = props[id] = { g, sg, k, parts, home: home.clone(), world: new THREE.Matrix4(), set(m4) { p.world.copy(m4); g.matrix.copy(m4); sg.matrix.copy(m4); g.matrixWorldNeedsUpdate = sg.matrixWorldNeedsUpdate = true; } }; p.set(home); return p; }
+const show = (id, on) => { props[id].g.visible = props[id].sg.visible = on; };
 const spot = (x, y, z, rx, ry, rz, k) => new THREE.Matrix4().compose(V3(x, y, z), new THREE.Quaternion().setFromEuler(new THREE.Euler(rx, ry, rz, 'YXZ')), V3(k, k, k)), onItem = (id, lx, y, lz, ry, k) => { const i = items.find(o => o.id === id), c = Math.cos(i.rot), s = Math.sin(i.rot); return spot(i.x + lx * c + lz * s, y, i.z - lx * s + lz * c, 0, i.rot + ry, 0, k); };
 function place(it) { for (const m of [it.mesh, it.shadow]) { m.position.set(it.x, 0, it.z); m.rotation.y = it.rot; m.updateMatrixWorld(); } }
 let lights = [];
@@ -92,8 +94,8 @@ export const DEFAULT = [ // もらった部屋の絵の配置
   { id: 'desk', x: -2.64, z: -1.0, rot: Q, c: 0 }, { id: 'chair', x: -2.2, z: 1.92, rot: Q - 0.2, c: 0 }, { id: 'rug', x: 0.61, z: 0.62, rot: 0, c: 0 }, { id: 'shelf', x: 2.28, z: -3.28, rot: 0, c: 0 }, { id: 'bed', x: 2.28, z: -1.46, rot: 0, c: 0 }, { id: 'cushion', x: -2.3, z: 3.02, rot: 0.08, c: 0 }, { id: 'slippers', x: -0.32, z: 3.05, rot: 0.2, c: 0 },
 ];
 DEFAULT.forEach(addItem);
-addProp('bunny', spot(-2.3, 0.29, 3.02, -0.06, 0.72, 0, 0.62), 0.62); addProp('can', spot(-0.72, 0, -3.18, 0, 2.5, 0, 1.05), 1.05); addProp('mug', onItem('desk', -1.463, 0.932, 0.572, -0.59, 1), 1);
-{ const b = addProp('book', onItem('bed', -0.72, 0.905, 1.26, 1.72, 0.95), 0.95, ['bookR', 'bookL', 'bookP']), [R1, L1, P1] = b.parts, tilt = (q, a) => { for (const m of q) { m.rotation.z = a; m.updateMatrix(); } }; let o = 0, pg = 0; const upd = () => { tilt(R1, 0.16 * o); tilt(L1, -Math.PI * (1 - o) - 0.16 * o); tilt(P1, 0.17 * o + (Math.PI - 0.34 * o) * pg); for (const m of P1) m.visible = o > 0.5; }; b.open = v => { o = v; upd(); }; b.page = v => { pg = v; upd(); }; upd(); } // 本は背で折れる。o: 開き具合, pg: めくっている1枚
+addProp('bunny', spot(-2.3, 0.29, 3.02, -0.06, 0.72, 0, 0.62), 0.62); addProp('can', spot(0, -5, 0, 0, 0, 0, 1.05), 1.05); show('can', false); addProp('pillow', spot(0, 0, 0, 0, 0, 0, 1)); addProp('face', spot(0, 0, 0, 0, 0, 0, 1)); addProp('mug', onItem('desk', -1.463, 0.932, 0.572, -0.59, 1), 1);
+{ const b = addProp('book', onItem('bed', -0.62, 0.965, 1.23, 1.70, 0.9), 0.9, ['bookR', 'bookL', 'bookP']), [R1, L1, P1] = b.parts, tilt = (q, a) => { for (const m of q) { m.rotation.z = a; m.updateMatrix(); } }; let o = 0, pg = 0; const upd = () => { tilt(R1, 0.16 * o); tilt(L1, -Math.PI * (1 - o) - 0.16 * o); tilt(P1, 0.17 * o + (Math.PI - 0.34 * o) * pg); for (const m of P1) m.visible = o > 0.5; }; b.open = v => { o = v; upd(); }; b.page = v => { pg = v; upd(); }; upd(); } // 本は背で折れる。o: 開き具合, pg: めくっている1枚
 
 
 // ---- 時間帯
@@ -111,8 +113,11 @@ const pos = V3(-0.1, 0, 0.75); let face = 0.62;
 const lit = V3(1, 1, 1), tmp = V3();
 const onRug = (x, z) => { const i = items.find(i => i.id === 'rug'); if (!i) return 0; const c = Math.cos(i.rot), s = Math.sin(i.rot), a = x - i.x, b = z - i.z; return Math.max(0, rugH(a * c - b * s, a * s + b * c)) * 0.7; }; // ラグの上では、毛に少し沈む
 const deform = { fold: 0, bump: 0, breath: 0 };
-const actor = makeActor({ fuwa, items, props, CATALOG, floorY: onRug, deform, puff: p => { if (puffs.length < 48) puffs.push({ ...p, t: 0 }); }, onSay: s => bubble(s), onHold(id, on) { const p = props[id]; (on ? sFuwa : sRoom).add(p.sg); roomDirty = true; } }); // 持っている物の影は、ふわと一緒に描く
-let roomDirty = false, frame = 0; const center = V3(0, 1, 0);
+let roomDirty = false;
+const actor = makeActor({ fuwa, items, props, CATALOG, floorY: onRug, deform, puff: p => { if (puffs.length < 48) puffs.push({ ...p, t: 0 }); }, onSay: s => bubble(s), onShow: show, onMove: () => { roomDirty = true; }, onHold(id, on) { const p = props[id]; (on ? sFuwa : sRoom).add(p.sg); roomDirty = true; } }); // 持っている物の影は、ふわと一緒に描く
+// 寝る時に掛けるブランケット。普段は足元にしまってあって見えない
+const cover = (() => { const b = items.find(i => i.id === 'bed'), { pos: a, bi, bw } = fuwa.proxy, g = coverGeometry(a, bi, bw, 10), m = new THREE.Mesh(g, roomMat(paletteOf('bed', b.c), {}, W.roomFrag, { defines: { COVER: 1 } })), s = new THREE.Mesh(g, new THREE.RawShaderMaterial({ glslVersion: THREE.GLSL3, vertexShader: W.roomVert, fragmentShader: S.depthFrag, side: THREE.DoubleSide, defines: { SHADOW: 1, COVER: 1 }, uniforms: R })); for (const q of [m, s]) { q.frustumCulled = false; q.position.set(b.x, 0, b.z); q.rotation.y = b.rot; q.updateMatrixWorld(); } m.renderOrder = 2; scene.add(m); sRoom.add(s); return [m, s]; })();
+const center = V3(0, 1, 0);
 const puffs = [], PN = 48, pP = new Float32Array(PN * 4), pC = new Float32Array(PN * 4), puffMesh = halo(pP, pC); scene.add(puffMesh); // 湯気と水のつぶ
 function stepPuffs(dt) { for (let i = puffs.length; i--;) { const p = puffs[i]; p.t += dt; if (p.t > p.life) { puffs.splice(i, 1); continue; } if (p.g) p.v[1] += p.g * dt; for (let k = 0; k < 3; k++) p.p[k] += p.v[k] * dt; } puffs.forEach((p, i) => { pP.set([...p.p, p.r + (p.grow || 0) * p.t], i * 4); const f = p.g ? 1 : Math.sin(Math.min(1, p.t / p.life) * Math.PI); pC.set([...p.c, 2 + Math.min(0.95, p.k * f)], i * 4); }); puffMesh.geometry.instanceCount = puffs.length; puffMesh.visible = puffs.length > 0; for (const n of ['iP', 'iC']) { const a = puffMesh.geometry.attributes[n]; a.array.set(n === 'iP' ? pP : pC); a.needsUpdate = true; } }
 function placeFuwa(dt = 1) {
@@ -122,7 +127,7 @@ function placeFuwa(dt = 1) {
   const ray = (d, n = 9) => { let v = 1; for (let i = 1; i <= n; i++) v *= 1 - 0.8 * W.voxAt(vox, center.x + d.x * (0.45 + i * 0.3), center.y + 0.1 + d.y * (0.45 + i * 0.3), center.z + d.z * (0.45 + i * 0.3)); return v; };
   lit.lerp(tmp.set(1.1 - 0.4 * a / 8, ray(cur.sunDir), 0.4 + 0.7 * ray(L)), k); U.uRoomLit.value.copy(lit); U.uCamR; }
 // 1コマ進める: 動き → 光の受け方 → 布団
-function stepActor(dt) { actor.update(dt, hour); placeFuwa(dt); stepPuffs(dt); const b = R.uBed.value; if (Math.abs(b.x - deform.fold) + Math.abs(b.y - deform.bump) > 1e-4) roomDirty = true; b.set(deform.fold, deform.bump, deform.breath); { const p = props.book, h = p.home.elements; if (actor.hold?.id !== 'book') { const m = tm.makeRotationZ(0.40 * deform.bump).multiply(tm2.copy(p.home).setPosition(0, 0, 0)); m.setPosition(h[12], h[13] + deform.bump * 0.27, h[14]); p.set(m); /* ふくらんだ布団の斜面に沿わせる */ } } shadowTick++; }
+function stepActor(dt) { actor.update(dt, hour); placeFuwa(dt); stepPuffs(dt); const b = R.uBed.value; if (Math.abs(b.x - deform.fold) + Math.abs(b.y - deform.bump) > 1e-4) roomDirty = true; b.set(deform.fold, deform.bump, deform.breath); for (const m of cover) m.visible = deform.bump > 0.004; { const p = props.book, h = p.home.elements; if (actor.hold?.id !== 'book') { const m = tm.makeRotationZ(0.40 * deform.bump).multiply(tm2.copy(p.home).setPosition(0, 0, 0)); m.setPosition(h[12], h[13] + deform.bump * 0.27, h[14]); p.set(m); /* ふくらんだ布団の斜面に沿わせる */ } } shadowTick++; }
 let shadowTick = 0; const tm = new THREE.Matrix4(), tm2 = new THREE.Matrix4(); function sim(name, sec, dt = 1 / 30) { if (name) { actor.auto = false; actor.do(name); } for (let t = 0; t < sec; t += dt) stepActor(dt); }
 const bubble = s => { const e = document.getElementById('say'); if (!e) return; e.textContent = s; e.classList.add('on'); clearTimeout(bubble.t); bubble.t = setTimeout(() => e.classList.remove('on'), 2200); };
 
@@ -175,11 +180,11 @@ addEventListener('resize', resize); resize(); setHour(test ? 'day' : hourNow());
 document.getElementById('wait')?.remove();
 let want = hour, wake = 0; const touch = () => { wake = performance.now(); }, focus = center.clone(), delta = V3();
 // 「ふわ」の時だけ、カメラがふわを追いかけて、見やすい角度へゆっくり回る
-const ANGLE = { pc: 0.06, cocoa: 0.12, read: 0.36, water: 0.02, dance: 0.55, sleep: 0.45, sofa: 0.72 };
-function stepCamera(dt) { delta.copy(center); delta.y = Math.max(1, center.y); delta.sub(focus).multiplyScalar(1 - Math.exp(-dt * 2.2)); focus.add(delta); if (!follow || flyFrom) return; controls.shift(delta); const y = ANGLE[actor.doing]; if (y === undefined) return; const g = controls.goal, k = 1 - Math.exp(-dt * 0.9); g.yaw += Math.max(-0.5 * dt, Math.min(0.5 * dt, (y - g.yaw) * k)); g.pitch += (0.24 - g.pitch) * k * 0.6; }
+const ANGLE = { pc: [-0.16, 0.52], cocoa: [0.62, 0.22], read: [0.42, 0.26], water: [0.02, 0.24], dance: [0.55, 0.24], sleep: [0.62, 0.50], sofa: [0.72, 0.24] }; // 行動ごとの、見やすい角度 [向き, 見下ろす角度]
+function stepCamera(dt) { delta.copy(center); delta.y = Math.max(1, center.y); delta.sub(focus).multiplyScalar(1 - Math.exp(-dt * 2.2)); focus.add(delta); if (!follow || flyFrom) return; controls.shift(delta); const y = ANGLE[actor.doing]; if (y === undefined) return; const g = controls.goal, k = 1 - Math.exp(-dt * 0.9); g.yaw += Math.max(-0.5 * dt, Math.min(0.5 * dt, (y[0] - g.yaw) * k)); g.pitch += (y[1] - g.pitch) * k * 0.6; }
 // タップ: ふわなら返事、家具や小物なら、そこへ行く
-const TAP = { desk: 'pc', chair: 'sofa', bed: 'read', rug: 'dance', bunny: 'sleep', can: 'water', mug: 'cocoa', book: 'read' };
-function tap(x, y) { aim(x, y); const s = new THREE.Sphere(center.clone(), 0.72), h = ray.ray.intersectSphere(s, V3()), me = h ? h.distanceTo(camera.position) : 1e9; let best = 1e9, id = ''; for (const [n, o] of [...items.map(i => [i.id, i.mesh]), ...Object.entries(props).map(([n, p]) => [n, p.g])]) { if (!TAP[n] || actor.hold?.id === n) continue; const r = ray.intersectObject(o, true).filter(q => !q.object.geometry.isInstancedBufferGeometry)[0]; if (r && r.distance < best + (CATALOG[n] ? 0 : 0.15)) { best = r.distance; id = n; } } if (me < best) actor.poke(); else if (id) command(TAP[id]); }
+const TAP = { desk: 'pc', chair: 'sofa', bed: 'read', rug: 'dance', bunny: 'sleep', mug: 'cocoa', book: 'read' }, PLANT = V3(1.6 * DS, 1.2, 0.56 * DS); // 机のはしの植物をタップしたら、水やり
+function tap(x, y) { aim(x, y); const s = new THREE.Sphere(center.clone(), 0.72), h = ray.ray.intersectSphere(s, V3()), me = h ? h.distanceTo(camera.position) : 1e9; let best = 1e9, id = '', hitAt = null; for (const [n, o] of [...items.map(i => [i.id, i.mesh]), ...Object.entries(props).map(([n, p]) => [n, p.g])]) { if (!TAP[n] || actor.hold?.id === n) continue; const r = ray.intersectObject(o, true).filter(q => !q.object.geometry.isInstancedBufferGeometry)[0]; if (r && r.distance < best + (CATALOG[n] ? 0 : 0.15)) { best = r.distance; id = n; hitAt = r.point; } } if (me < best) actor.poke(); else if (id) command(id === 'desk' && PLANT.clone().applyMatrix4(items.find(i => i.id === 'desk').mesh.matrixWorld).distanceTo(hitAt) < 0.55 ? 'water' : TAP[id]); }
 function command(n) { if (n === 'auto') { actor.auto = true; if (actor.doing !== 'idle') actor.do('idle'); } else { actor.auto = true; actor.do(n); } touch(); }
 document.querySelectorAll('[data-do]').forEach(b => b.addEventListener('click', () => { command(b.dataset.do); if (seeing === 'free') { seeing = 'near'; follow = true; fly('near'); } }));
 const nowEl = document.getElementById('now'), sayEl = document.getElementById('say'); let nowText = ''; const q3 = V3();

@@ -54,11 +54,15 @@ vec3 roomShade(vec3 alb, vec3 N, vec3 vW, int ty, float rnd, out float ao, out f
 `;
 // 布団の動き。uBed = (めくれ具合, 体のふくらみ, 息)
 const BEDFN = /* glsl */`uniform vec3 uBed;
-vec3 bedQ(vec3 p){ float z0=.80; if(p.z<z0){ float d=z0-p.z; p.y+=uBed.x*.15*sin(min(1.,d/1.2)*3.1416)*smoothstep(.45,.75,p.y); p.z=mix(p.z,z0-d*.20,uBed.x); }
-  float A=.60*pow(max(0.,1.-smoothstep(.75,1.7,p.z)),.8)*smoothstep(.05,.36,p.z); p.y+=uBed.y*(1.+.025*uBed.z)*A*pow(max(0.,1.-pow(min(1.,abs(p.x)/1.03),2.6)),.9)*smoothstep(.46,.78,p.y); return p; }
+vec3 bedQ(vec3 p){ p.x*=1.-.26*uBed.y; p.y=mix(p.y,clamp(p.y,.44,.90),uBed.y); p.z=mix(p.z,min(p.z,1.46),uBed.y); // ブランケットを掛けた時は、下の布団を中におさめる
+  float z0=.80; if(p.z<z0){ float d=z0-p.z; p.y+=uBed.x*.15*sin(min(1.,d/1.2)*3.1416)*smoothstep(.45,.75,p.y); p.z=mix(p.z,z0-d*.20,uBed.x); }
+  return p; }
 void bedDeform(inout vec3 p, inout vec3 n){ if(uBed.x+uBed.y<.001) return; vec3 t=normalize(abs(n.y)<.9?cross(n,vec3(0.,1.,0.)):cross(n,vec3(1.,0.,0.))), b=cross(n,t), q=bedQ(p); vec3 m=cross(bedQ(p+t*.03)-q,bedQ(p+b*.03)-q); p=q; n=normalize(m+n*1e-5); }`;
 export const roomVert = /* glsl */`${COMMON}
 in vec3 position, normal; in vec4 aMat; uniform mat4 modelMatrix;
+#ifdef COVER
+in vec2 aUv; in vec4 aFrom; uniform vec3 uBed;
+#endif
 #ifdef BED
 ${BEDFN}
 #endif
@@ -69,6 +73,9 @@ in vec4 iA; in vec3 iB, iN; flat out vec3 vC; centroid out vec3 vU; uniform samp
 centroid out vec3 vO,vNo,vW,vN; flat out vec3 vM; centroid out float vT;
 #endif
 void main(){ vec3 po=position, no=normal; float tn=aMat.w;
+#ifdef COVER
+  { float k=clamp(uBed.y*1.3-.3*aFrom.w,0.,1.); k=k*k*(3.-2.*k); po=mix(aFrom.xyz,po,k); po.y+=.34*sin(k*3.1416)*aFrom.w+.014*uBed.z*k*smoothstep(1.2,.2,po.z)*smoothstep(1.05,.4,abs(po.x)); } // 足元から胸へ引き上げる。息で上下する
+#endif
 #if defined(BED) && !defined(TUFT)
   if(aMat.y>8.5&&aMat.y<10.5) bedDeform(po,no);
 #endif
@@ -85,7 +92,12 @@ void main(){ vec3 po=position, no=normal; float tn=aMat.w;
   // 光は房ごとに計算ずみ（uLight）。ここでは、房の中の明暗だけを足す
   vec4 l=texelFetch(uLight,ivec2(gl_InstanceID%256,gl_InstanceID/256),0); vC=l.rgb*l.rgb*2.5; vU=vec3(position.xz*vec2(3.2)+position.y*vec2(1.7,2.3)+iA.xz*1.9+iA.w, mix(mix(.66,.92,uSz.y),mix(1.05,1.,uSz.y),smoothstep(-.004,.036,h))*(1.+mix(.42,.12,uSz.y)*dot(mat3(modelMatrix)*no,uKeyDir)));
 #elif !defined(SHADOW)
-  vO=position; vNo=normal; vW=w.xyz; vN=mat3(modelMatrix)*no; vM=aMat.xyz; vT=tn;
+#ifdef COVER
+  vO=vec3(aUv,0.); vNo=vec3(0.,0.,1.);
+#else
+  vO=position; vNo=normal;
+#endif
+  vW=w.xyz; vN=mat3(modelMatrix)*no; vM=aMat.xyz; vT=tn;
 #endif
   gl_Position=projectionMatrix*viewMatrix*w; }`;
 const roomFragSrc = /* glsl */`${COMMON}
@@ -119,6 +131,9 @@ void main(){
     else if(uFloor<1.5){ float t=texture(uFelt,vW.xz*2.2).r; alb*=1.+(t-.5)*.5; fuzz=.2; }
     else { vec2 f=fract(vW.xz/.72)-.5, id=floor(vW.xz/.72); float ck=mod(id.x+id.y,2.), e=.5-max(abs(f.x),abs(f.y)); alb*=mix(.80,1.06,ck)*mix(.7,1.,smoothstep(.004,.016,e))*(.97+.06*texture(uFelt,vW.xz*.6).r); gloss=.28; }
   } else if(ty==7){ alb*=.975+.05*texture(uFelt,(an.x>.5?q.zy:q.xy)*.55).r; } // 壁
+#ifdef COVER
+  else if(ty==10){ vec2 u=vO.xy*1.35; vec3 k=texture(uKnit,u).rgb, a1=dFdx(vW), a2=dFdy(vW), p2=cross(a2,N), p1=cross(N,a1); vec2 d1=dFdx(vO.xy), d2=dFdy(vO.xy); vec3 tx=p2*d1.x+p1*d2.x, ty2=p2*d1.y+p1*d2.y; float iv=inversesqrt(max(max(dot(tx,tx),dot(ty2,ty2)),1e-12)); N=normalize(N-((k.g-.5)*tx+(k.b-.5)*ty2)*iv*1.5); alb*=mix(vec3(.62,.54,.47),vec3(1.07,1.06,1.05),smoothstep(.08,.8,k.r)); fuzz=.2; }
+#endif
   else if(ty==9||ty==10){ // もこもこ・編み物: 凹凸の模様で、面の向きと明るさを変える
     vec3 b=pow(an,vec3(4.)); b/=b.x+b.y+b.z; vec3 u=vO*(ty==9?(vM.z<.5?1.55:vM.z<1.5?.62:1.5):(vM.z<.5||vM.z>1.5?1.0:2.5)), hx,hy,hz; float fl=0.;
     if(ty==9){ vec4 X=texture(uBoucle,u.zy), Y=texture(uBoucle,u.xz), Z=texture(uBoucle,u.xy); hx=X.rgb; hy=Y.rgb; hz=Z.rgb; fl=X.a*b.x+Y.a*b.y+Z.a*b.z; } else { hx=texture(uKnit,u.zy).rgb; hy=vM.z>1.5?texture(uKnit,u.zx).rbg:texture(uKnit,u.xz).rgb; hz=texture(uKnit,u.xy).rgb; }

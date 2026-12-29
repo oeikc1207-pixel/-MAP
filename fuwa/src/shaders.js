@@ -128,7 +128,7 @@ uniform vec3 uOpen; // 左右の腕の開き、足の裏の見え方
 #endif
 void main(){ mat4 M=skinM(bi,bw); vec3 po=position, no=normal;
 #ifdef ROOM
-  { float sk=smoothstep(.09,.0,po.y)*uOpen.z; if(sk>0.){ vec2 e=vec2((abs(po.x)-.235)/.165*sign(po.x),po.z/.225); float r=min(1.3,length(e)); po.y+=sk*(.020*r*r*r-.030*max(0.,1.-r*r)); no=normalize(no+sk*vec3(e.x,0.,e.y)*r*r*1.3); } } // 足が床から離れている時は、足の裏を丸くふくらませる
+  { float sk=smoothstep(.09,.0,po.y)*uOpen.z; if(sk>0.){ vec2 e=vec2((abs(po.x)-.235)/.165*sign(po.x),po.z/.225); float r=min(1.3,length(e)); po.y+=sk*(.050*r*r*r-.042*max(0.,1.-r*r)); no=normalize(no+sk*vec3(e.x,0.,e.y)*r*r*1.3); } } // 足が床から離れている時は、足の裏を丸くふくらませる
 #endif
 #ifdef SHADOW
   vec4 w=M*vec4(po+no*uPuff,1.);

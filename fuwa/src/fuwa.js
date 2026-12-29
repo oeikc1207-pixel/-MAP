@@ -75,7 +75,7 @@ export function createFuwa(bytes, meta, U, lite = false, extra = {}, lod = null)
   const C = new THREE.Vector3(), M = new THREE.Matrix4(), cl = new Float32Array(rig.bones.length * 3);
   const stats = { total: st.n, chosen: 0, drawn: 0 };
   return {
-    face, group, shadow, rig, stats, fu, skins, fur, furS, far,
+    proxy: { pos: g.pPos, bi: g.pBi, bw: g.pBw }, face, group, shadow, rig, stats, fu, skins, fur, furS, far,
     // chosen = 距離で決めた本数。裏側に隠れて見えない毛は、ここで1本ずつ外す
     cull(camera, chosen) {
       chosen = Math.min(st.n, Math.round(chosen));

@@ -4,7 +4,7 @@ import { BONES, BONE } from '../dims.js';
 const V = (x = 0, y = 0, z = 0) => new THREE.Vector3(x, y, z), bind = i => V(...BONES[i][2]);
 const REST = { hL: [0.672, 0.575, -0.072], hR: [-0.672, 0.575, -0.072], fL: [0.23, 0.12, 0.02], fR: [-0.23, 0.12, 0.02] };
 // 1つの姿勢 = 数字の集まり。角度はラジアン
-export const ZERO = () => ({ y: 0, tilt: 0, roll: 0, sq: 1, hip: [0, 0, 0], hipR: [0, 0, 0], spine: [0, 0, 0], chest: [0, 0, 0], head: [0, 0, 0], hL: [...REST.hL], hR: [...REST.hR], el: 0.35, wL: [0, 0, 0], wR: [0, 0, 0], fL: [...REST.fL], fR: [...REST.fR], tL: [0, 0, 0], tR: [0, 0, 0], sk: [0, 0, 0, 0], arch: 0 });
+export const ZERO = () => ({ y: 0, tilt: 0, roll: 0, sq: 1, hip: [0, 0, 0], hipR: [0, 0, 0], spine: [0, 0, 0], chest: [0, 0, 0], head: [0, 0, 0], hL: [...REST.hL], hR: [...REST.hR], el: 0.35, wL: [0, 0, 0], wR: [0, 0, 0], fL: [...REST.fL], fR: [...REST.fR], tL: [0, 0, 0], tR: [0, 0, 0], knee: [0, 0, 0], sk: [0, 0, 0, 0], arch: 0 });
 const e = new THREE.Euler(), q = new THREE.Quaternion(), q2 = new THREE.Quaternion(), a = V(), b = V(), c = V(), d = V(), m = new THREE.Matrix4();
 const LEN = { up: [], fo: [] }, DIR = { up: [], fo: [], leg: [] };
 for (const [i, [A, F, H, L, T]] of [['armL', 'foreL', 'handL', 'legL', 'footL'], ['armR', 'foreR', 'handR', 'legR', 'footR']].entries()) { const u = bind(BONE[F]).sub(bind(BONE[A])), f = bind(BONE[H]).sub(bind(BONE[F])), l = bind(BONE[T]).sub(bind(BONE[L])); LEN.up[i] = u.length(); LEN.fo[i] = f.length(); DIR.up[i] = u.normalize(); DIR.fo[i] = f.normalize(); DIR.leg[i] = l.normalize(); }
@@ -26,10 +26,16 @@ export function applyPose(rig, p, x, z, yaw, hand = null, foot = null, dt = 1) {
     const fd = W.sub(S).sub(E).normalize(), qf = new THREE.Quaternion().setFromUnitVectors(DIR.fo[i].clone().applyQuaternion(qu), fd).multiply(qu); fore.quaternion.copy(qu).invert().multiply(qf); h.position.copy(bind(BONE['hand' + sd]).sub(bind(BONE['fore' + sd]))).multiplyScalar(st); set('hand' + sd, p['w' + sd]);
   }
   for (const [i, sd] of ['L', 'R'].entries()) { // 足: 足首の場所を決める。foot があれば、床に固定した場所
-    const leg = B['leg' + sd], ft = B['foot' + sd], T = foot?.[sd] ? a.copy(foot[sd]) : a.set(...p['f' + sd]).applyMatrix4(root.matrixWorld); const hq = B.hips.getWorldQuaternion(q2), S = leg.getWorldPosition(b), D = c.copy(T).sub(S), len = D.length(); D.normalize();
+    const leg = B['leg' + sd], ft = B['foot' + sd]; leg.position.copy(bind(BONE['leg' + sd])).sub(bind(BONE.hips)).add(d.set(...p.knee)); leg.updateWorldMatrix(false, false); const T = foot?.[sd] ? a.copy(foot[sd]) : a.set(...p['f' + sd]).applyMatrix4(root.matrixWorld); const hq = B.hips.getWorldQuaternion(q2), S = leg.getWorldPosition(b), D = c.copy(T).sub(S), len = D.length(); D.normalize();
     const ql = new THREE.Quaternion().setFromUnitVectors(DIR.leg[i].clone().applyQuaternion(hq), D).multiply(hq); leg.quaternion.copy(hq).invert().multiply(ql); ft.position.copy(DIR.leg[i]).multiplyScalar(len / root.scale.x);
     const rq = foot?.['q' + sd] ? foot['q' + sd] : root.getWorldQuaternion(new THREE.Quaternion()).multiply(q.setFromEuler(e.set(p['t' + sd][0], p['t' + sd][1], p['t' + sd][2], 'YXZ'))); ft.quaternion.copy(ql).invert().multiply(rq);
   }
   B.skirtF.rotation.set(-p.sk[0], 0, 0); B.skirtB.rotation.set(p.sk[1], 0, 0); B.skirtL.rotation.set(0, 0, p.sk[2]); B.skirtR.rotation.set(0, 0, -p.sk[3]);
 }
 const m2 = new THREE.Matrix4();
+
+// ---- 決まった姿勢（T を書きかえる）
+export const SLEEP = { y: 0.79, z: 0.42, tilt: 1.13 }, READ = { y: 0.70, z: -0.50, tilt: 0.10 }; // ベッドの中での場所と傾き
+export function sleepPose(T) { T.fL = [0.19, 0.11, 0.05]; T.fR = [-0.19, 0.11, 0.05]; T.head = [0.36, 0, 0.05]; T.chest = [0.06, 0, 0]; T.hL = [0.42, 0.62, 0.46]; T.hR = [-0.42, 0.62, 0.46]; T.el = 1.8; T.sk = [0, 0, 0, 0]; }
+// 腰かける: すそが、ひざの上に広がって前に出る。足はその先
+export function sitPose(T, { z = 0.62, y = 0.13, toe = -0.75, lap = 0.95 } = {}) { T.fL = [0.185, y, z]; T.fR = [-0.185, y, z]; T.tL = [toe, 0.10, 0]; T.tR = [toe, -0.10, 0]; T.knee = [0, y - 0.13 + 0.16 * Math.sin(-toe), z - 0.05 - 0.17 * Math.sin(-toe)]; T.sk = [lap, 0, 0.16, 0.16]; T.hL = [0.50, 0.58, 0.30]; T.hR = [-0.50, 0.58, 0.30]; T.sq = 0.97; }
