@@ -303,3 +303,14 @@ export const HOURS = {
   night: { sh: computeSH(tint(0.97, 0.785, 0.645)), key: new THREE.Vector3(0.545, 0.43, 0.33), sunDir: new THREE.Vector3(-0.70, 0.64, 0.30).normalize(), sun: new THREE.Vector3(0.02, 0.03, 0.06), hero: new THREE.Vector3(0.05, 0.055, 0.06), lamp: 1.0, bulbs: 1.0, sky: ['#1c2c66', '#4a64ad', '#8ea6dc'], stars: 1, bg: '#f7e5d2' },
 };
 for (const h of Object.values(HOURS)) { h.skyV = h.sky.map(c => col(c)); h.bgV = col(h.bg); }
+// 仕上げの1枚。uAA=1 の時は、輪郭のギザギザをここでならす（FXAA）。細い毛と房には、描く時に4倍なめらかにするより、細かく描いてからならす方がずっと軽い
+export const outFrag = /* glsl */`precision highp float; in vec2 vUv; out vec4 o; uniform sampler2D uA; uniform float uExp, uAA;
+float h(vec2 p){ vec3 q=fract(vec3(p.xyx)*.1031); q+=dot(q,q.yzx+33.33); return fract((q.x+q.y)*q.z); }
+float lum(vec3 c){ return dot(c,vec3(.299,.587,.114)); }
+vec3 smoothEdge(vec2 u){ vec2 p=1./vec2(textureSize(uA,0)); vec3 m=texture(uA,u).rgb; float a=lum(texture(uA,u+p*vec2(-.5,-.5)).rgb), b=lum(texture(uA,u+p*vec2(.5,-.5)).rgb), c=lum(texture(uA,u+p*vec2(-.5,.5)).rgb), d=lum(texture(uA,u+p*vec2(.5,.5)).rgb), e=lum(m), lo=min(e,min(min(a,b),min(c,d))), hi=max(e,max(max(a,b),max(c,d)));
+  if(hi-lo<max(.028,hi*.07)) return m; vec2 g=vec2((c+d)-(a+b),(a+c)-(b+d)); float k=max((a+b+c+d)*.25*.125,1./128.), r=1./(min(abs(g.x),abs(g.y))+k); g=clamp(g*r,-6.,6.)*p;
+  vec3 A=.5*(texture(uA,u+g*(1./3.-.5)).rgb+texture(uA,u+g*(2./3.-.5)).rgb), B=A*.5+.25*(texture(uA,u-g*.5).rgb+texture(uA,u+g*.5).rgb); float l=lum(B); return l<lo||l>hi?A:B; }
+void main(){ vec3 c=uAA>.5?smoothEdge(vUv):texture(uA,vUv).rgb; c*=c*uExp/.8;
+  vec3 x=max(c-.80,0.); c=min(c,.80)+.20*(1.-exp(-x/.20));
+  c=mix(c*12.92,1.055*pow(max(c,vec3(1e-5)),vec3(1./2.4))-.055,step(.0031308,c));
+  o=vec4(c+(h(gl_FragCoord.xy)-.5)/255.,1.); }`;
