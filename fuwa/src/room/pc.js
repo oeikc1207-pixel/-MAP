@@ -1,6 +1,6 @@
 // 近くで見る用の、細かいPC。もらった写真を見て作った（ロゴは入れず、文字は PERSONAL / COMPUTER / MUSE）
 import * as THREE from 'three';
-import { T, box, cyl, ring, tube, chip, glowDisc, sheet } from './furniture.js';
+import { T, box, cyl, ring, tube, chip, glowDisc, sheet } from './shapes.js';
 import { rng } from '../data.js';
 const D = Math.PI / 180, V2 = p => new THREE.Vector2(...p);
 

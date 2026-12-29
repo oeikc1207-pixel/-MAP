@@ -1,6 +1,6 @@
 // 小物: 本、マグ、ペン立て、写真立て、猫の置物、星のランプ、スリッパなど
 import * as THREE from 'three';
-import { T, box, lathe, cyl, ball, ring, tube, sheet, puff, leafAt, fuwaFace } from './furniture.js';
+import { T, box, lathe, cyl, ball, ring, tube, sheet, puff, leafAt, fuwaFace } from './shapes.js';
 import { blob, smin, smax, ell, rbox, cap } from './soft.js';
 import { text, cut } from './pc.js';
 const D = Math.PI / 180, { sin, cos, sqrt, max, min, hypot, PI } = Math;

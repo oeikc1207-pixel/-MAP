@@ -5,7 +5,8 @@
   "scripts": {
     "bake": "node tools/bake.mjs",
     "build": "node tools/build.mjs",
-    "shot": "node tools/shot.mjs"
+    "shot": "node tools/shot.mjs",
+    "item": "node tools/item.mjs"
   },
   "dependencies": {
     "three": "0.185.0"

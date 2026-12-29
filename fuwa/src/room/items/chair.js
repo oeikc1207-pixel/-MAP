@@ -1,0 +1,11 @@
+import { blob, smax } from '../soft.js';
+import { T, WHITE } from '../shapes.js';
+
+export default { id: 'chair', name: 'ソファ', order: 2, tap: 'sofa', round: 0.95, under: [0.52, 0.52], size: [1.98, 1.86], occ: [[0, 0.25, 0.03, 0.86, 0.25, 0.72], [0, 0.78, -0.55, 0.75, 0.42, 0.25]], colors: [['#f6e2d0', '#fbeedd'], ['#ecd0c2', WHITE], ['#cfd6c2', WHITE], ['#d9cbb8', '#f3e3cc']],
+  make(b) { const TH = (x, z) => Math.atan2(Math.abs(x), -(z - 0.06)), topH = a => 0.72 + 0.70 * Math.pow(0.5 + 0.5 * Math.cos(Math.min(Math.PI, a * 1.42)), 1.15), wrap = (x, y, z) => { // ぐるっと囲む背もたれ。下はすぼまる
+      const s = 1 - 0.13 * Math.pow(Math.max(0, 0.75 - y) / 0.75, 1.7) - 0.05 * Math.max(0, y - 0.9), R = Math.hypot(x / 0.79, (z - 0.06) / 0.76) / s, h = topH(TH(x, z)), w = 0.185, q = Math.hypot(Math.max(Math.abs(R - 1) * 0.77 - 0.035, 0), Math.max(y - h + w, 0, 0.23 - y)) - w; return smax(q, z - 0.40 + 0.5 * Math.max(0, y - 0.55), 0.3); };
+    const pouf = (x, y, z) => { const R = Math.hypot(x / 1.04, z - 0.10) - 0.70 + 0.05 * Math.pow(Math.max(0, 0.32 - y) / 0.32, 2), Y = Math.abs(y - 0.28) - 0.23, r = 0.17; return Math.hypot(Math.max(R + r, 0), Math.max(Y + r, 0)) + Math.min(Math.max(R + r, Y + r), 0) - r - 0.025 * Math.cos(Math.min(1.57, Math.hypot(x, z - 0.10) * 2)); };
+    b.add(blob((x, y, z) => smax(wrap(x, y, z), 0.03 - y, 0.05), [-1.14, -0.02, -1.12], [1.14, 1.72, 0.72], 0.085), 0, T.BOUCLE).add(blob(pouf, [-0.9, -0.02, -0.72], [0.9, 0.78, 1.08], 0.085), 0, T.BOUCLE, { tint: 1.03 });
+    // 背にかけた、厚みのあるブランケット。背もたれの形を外にふくらませ、たてのひだをつける
+    const cloth = (x, y, z) => { const s = 1 - 0.05 * Math.max(0, y - 0.9), R = Math.hypot(x / 0.79, (z - 0.06) / 0.76) / s, h = topH(TH(x, z)), w = 0.185, q = Math.hypot(Math.max(Math.abs(R - 1) * 0.77 - 0.035, 0), Math.max(y - h + w, 0)) - w, a = Math.atan2(x, -(z - 0.06)), t = 0.056 + 0.058 * Math.sqrt(Math.abs(Math.cos(a * 8.2 + 0.4 * Math.sin(y * 3.2)))), side = (Math.abs(a + 0.72 + 0.05 * Math.sin(y * 4)) - 0.62) * 0.8, hem = (R < 1 ? 0.74 : 0.36 + 0.05 * Math.sin(a * 7)) - y; return smax(smax(smax(q - t, side, 0.09), hem, 0.08), -(q + 0.065), 0.03); };
+    b.add(blob(cloth, [-1.2, 0.24, -1.18], [0.1, 1.8, 0.4], 0.05), 1, T.KNIT, { tint: 0.98 }); } };

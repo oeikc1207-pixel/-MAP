@@ -5,7 +5,8 @@ const FRONT = 3.2;            // カメラが入ってよい、いちばん奥�
 const YAW = [-0.35, Math.PI / 2 + 0.35], PITCH = [0.07, 1.40], ROOM = { x: 3.3, lo: 0.3, hi: 3.4 }; // 向きの範囲、見ている点の範囲
 
 // pick(x, y): 画面のその場所にある物の、部屋の中の位置。onTap: 軽くたたいた時。onFree: 自分で動かし始めた時
-export function makeView({ camera, canvas, pick, onTap, onFree }) {
+// grab: 1本指で触った時に true を返すと、その指は視点ではなく家具を動かす（drag / drop が呼ばれる）
+export function makeView({ camera, canvas, pick, onTap, onFree, grab, drag, drop }) {
   const make = () => ({ T: V(), yaw: 0.7, pitch: 0.4, r: 20 }), goal = make(), cur = make(); // 行き先と、今
   const v = { minDistance: 4.4, maxDistance: 40, target: cur.T, goal, cur };
   const place = () => { const c = Math.cos(cur.pitch); camera.position.set(Math.sin(cur.yaw) * c, Math.sin(cur.pitch), Math.cos(cur.yaw) * c).multiplyScalar(cur.r).add(cur.T); camera.lookAt(cur.T); camera.updateMatrixWorld(); };
@@ -25,8 +26,8 @@ export function makeView({ camera, canvas, pick, onTap, onFree }) {
   const pts = new Map(); let P = V(), start = null, mode = '', last = null, first = null, on = null, vel = [0, 0], velT = 0, glide = null;
   const mid = () => { const [a, b] = [...pts.values()]; return b ? [(a[0] + b[0]) / 2, (a[1] + b[1]) / 2, Math.hypot(a[0] - b[0], a[1] - b[1]), Math.atan2(b[1] - a[1], b[0] - a[0])] : [a[0], a[1], 0, 0]; }; // まん中、指の間、ひねり
   const begin = m => { mode = m; first = last = mid(); on = { drag: pts.size < 2, pinch: false, twist: false }; P.copy(pick(last[0], last[1]) || goal.T); vel = [0, 0]; velT = performance.now(); onFree(); };
-  canvas.addEventListener('pointerdown', ev => { canvas.setPointerCapture?.(ev.pointerId); glide = null; pts.set(ev.pointerId, [ev.clientX, ev.clientY]); start = pts.size === 1 ? [ev.clientX, ev.clientY, performance.now()] : null; mode = ''; if (pts.size === 2) begin('turn'); else if (pts.size === 1 && (ev.button > 0 || ev.shiftKey)) { start = null; begin('turn'); } });
-  canvas.addEventListener('pointermove', ev => { const p = pts.get(ev.pointerId); if (!p) return; p[0] = ev.clientX; p[1] = ev.clientY; if (pts.size > 2) return;
+  canvas.addEventListener('pointerdown', ev => { canvas.setPointerCapture?.(ev.pointerId); glide = null; pts.set(ev.pointerId, [ev.clientX, ev.clientY]); start = pts.size === 1 ? [ev.clientX, ev.clientY, performance.now()] : null; if (mode === 'item') drop?.(false); mode = ''; if (pts.size === 1 && !ev.button && grab?.(ev.clientX, ev.clientY)) { mode = 'item'; return; } if (pts.size === 2) begin('turn'); else if (pts.size === 1 && (ev.button > 0 || ev.shiftKey)) { start = null; begin('turn'); } });
+  canvas.addEventListener('pointermove', ev => { const p = pts.get(ev.pointerId); if (!p) return; p[0] = ev.clientX; p[1] = ev.clientY; if (pts.size > 2) return; if (mode === 'item') { if (start && Math.hypot(p[0] - start[0], p[1] - start[1]) < 6) return; start = null; drag?.(p[0], p[1]); return; }
     if (!mode) { if (!start || Math.hypot(p[0] - start[0], p[1] - start[1]) < 7) return; start = null; begin('move'); return; }
     const m = mid(), dx = m[0] - last[0], dy = m[1] - last[1], now = performance.now(), dt = Math.max(4, now - velT), wrap = a => Math.atan2(Math.sin(a), Math.cos(a));
     if (mode === 'move') { slide(dx, dy, P); for (const [i, q] of [dx, dy].entries()) vel[i] += (q / dt * 1000 - vel[i]) * Math.min(1, dt / 45); }
@@ -34,7 +35,7 @@ export function makeView({ camera, canvas, pick, onTap, onFree }) {
       if (D > 14 && D > Z * 0.6 && D > T * 0.6) on.drag = true; if (Z > 12 && Z > D * 0.5) on.pinch = true; if (T > 16 && T > D * 0.8 && T > Z * 0.7) on.twist = true;
       if (on.drag) rotate(-dx * 0.0062, dy * 0.0050, P); if (on.twist && m[2]) rotate(wrap(m[3] - last[3]), 0, P); if (on.pinch && m[2] && last[2]) zoom(last[2] / Math.max(20, m[2]), P); }
     velT = now; last = m; });
-  const end = ev => { if (!pts.delete(ev.pointerId)) return; if (ev.type === 'pointerup' && start && performance.now() - start[2] < 400) onTap(start[0], start[1]); start = null; if (pts.size === 0 && mode === 'move' && performance.now() - velT < 60 && Math.hypot(...vel) > 60) glide = { v: [...vel], P: P.clone() }; mode = ''; if (pts.size === 1) { const [a] = pts.values(); start = [a[0], a[1], -1e9]; } }; // 指を離すと、少しだけすべって止まる。2本のうち1本を離した時は、残りの指がはっきり動くまで待つ
+  const end = ev => { if (!pts.delete(ev.pointerId)) return; if (mode === 'item') { drop?.(ev.type === 'pointerup' && !start); if (start && ev.type === 'pointerup') onTap(start[0], start[1]); start = null; mode = ''; return; } if (ev.type === 'pointerup' && start && performance.now() - start[2] < 400) onTap(start[0], start[1]); start = null; if (pts.size === 0 && mode === 'move' && performance.now() - velT < 60 && Math.hypot(...vel) > 60) glide = { v: [...vel], P: P.clone() }; mode = ''; if (pts.size === 1) { const [a] = pts.values(); start = [a[0], a[1], -1e9]; } }; // 指を離すと、少しだけすべって止まる。2本のうち1本を離した時は、残りの指がはっきり動くまで待つ
   for (const n of ['pointerup', 'pointercancel']) canvas.addEventListener(n, end);
   canvas.addEventListener('contextmenu', ev => ev.preventDefault());
   canvas.addEventListener('wheel', ev => { ev.preventDefault(); onFree(); zoom(Math.exp(clamp(ev.deltaY, -120, 120) * 0.0016), pick(ev.clientX, ev.clientY) || goal.T); }, { passive: false });

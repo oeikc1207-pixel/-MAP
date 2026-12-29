@@ -158,7 +158,7 @@ void main(){
   c+=fuzz*alb*pow(1.-nv,3.)*ambient(N)*ao;
   if(ty==5){ float g=min(uGlow*1.25,1.); vec3 e=mix(vec3(1.05,.62,.30),vec3(1.40,1.14,.78),pow(nv,1.6))*mix(1.,vT,.6); if(vM.z>.5){ float s=exp(-dot(vO.yz-uStar.xy,vO.yz-uStar.xy)*34.); e=mix(vec3(1.0,.52,.14),vec3(1.5,1.22,.74),s)*mix(.80,1.04,nv); } c=mix(c,e,.25+.7*g); }   // 明かり: まん中は白く、ふちは橙。vM.z=1 は星
   if(vM.z>2.5&&ty==0) c=mix(c,uPal[3]*1.25,meshHole*.85);   // 奥のファンの光が、網の穴から見える
-  c=mix(c,vec3(.95,.25,.18),uBad*.45); c+=uPick*vec3(.10,.075,.03)*(1.+2.*pow(1.-nv,2.));
+  c=mix(c,vec3(.90,.13,.08),uBad*.62); c+=uPick*vec3(.10,.075,.03)*(1.+2.*pow(1.-nv,2.));
   o=enc(c);
 }`;
 // 光のにじみ（いつもカメラを向く四角に、中心ほど明るい円を足す）
@@ -193,7 +193,7 @@ void main(){ vec3 ro=position.xyz, rn=iN;
   gl_Position=vec4((vec2(float(gl_VertexID%256),float(gl_VertexID/256))+.5)/vec2(256.,uRows)*2.-1.,0.,1.); gl_PointSize=1.; }`;
 export const lightFrag = /* glsl */`precision highp float; flat in vec3 vC; out vec4 o; void main(){ o=vec4(sqrt(clamp(vC*.4,0.,1.)),1.); }`;
 export const tuftFrag = /* glsl */`${COMMON}
-flat in vec3 vC; centroid in vec3 vU; out vec4 o; uniform sampler2D uBoucle; uniform float uBad, uPick; void main(){ float h=texture(uBoucle,vU.xy).r; vec3 c=vC*clamp(vU.z,.5,1.3)*mix(vec3(.84,.77,.70),vec3(1.06,1.055,1.05),smoothstep(.2,.8,h)); o=enc(mix(c,vec3(.95,.25,.18),uBad*.45)+uPick*vec3(.10,.075,.03)); }`;
+flat in vec3 vC; centroid in vec3 vU; out vec4 o; uniform sampler2D uBoucle; uniform float uBad, uPick; void main(){ float h=texture(uBoucle,vU.xy).r; vec3 c=vC*clamp(vU.z,.5,1.3)*mix(vec3(.84,.77,.70),vec3(1.06,1.055,1.05),smoothstep(.2,.8,h)); o=enc(mix(c,vec3(.90,.13,.08),uBad*.62)+uPick*vec3(.10,.075,.03)); }`;
 export const roomFrag = roomFragSrc.replace('/*ART*/', () => ART);
 export const screenFrag = /* glsl */`precision highp float; in vec2 vU; out vec4 o;
 float hash1(vec2 p){ vec3 q=fract(vec3(p.xyx)*.1031); q+=dot(q,q.yzx+33.33); return fract((q.x+q.y)*q.z); }
