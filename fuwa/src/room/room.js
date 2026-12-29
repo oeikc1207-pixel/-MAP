@@ -121,8 +121,8 @@ function placeFuwa(dt = 1) {
   const ray = (d, n = 9) => { let v = 1; for (let i = 1; i <= n; i++) v *= 1 - 0.8 * W.voxAt(vox, center.x + d.x * (0.45 + i * 0.3), center.y + 0.1 + d.y * (0.45 + i * 0.3), center.z + d.z * (0.45 + i * 0.3)); return v; };
   lit.lerp(tmp.set(1.1 - 0.4 * a / 8, ray(cur.sunDir), 0.4 + 0.7 * ray(L)), k); U.uRoomLit.value.copy(lit); U.uCamR; }
 // 1コマ進める: 動き → 光の受け方 → 布団
-function stepActor(dt) { actor.update(dt, hour); placeFuwa(dt); stepPuffs(dt); const b = R.uBed.value; if (Math.abs(b.x - deform.fold) + Math.abs(b.y - deform.bump) > 1e-4) roomDirty = true; b.set(deform.fold, deform.bump, deform.breath); { const p = props.book, h = p.home.elements; if (actor.hold?.id !== 'book') { const m = tm.copy(p.home); m.elements[13] = h[13] + deform.bump * 0.29; p.set(m); } } shadowTick++; }
-let shadowTick = 0; const tm = new THREE.Matrix4(); function sim(name, sec, dt = 1 / 30) { if (name) { actor.auto = false; actor.do(name); } for (let t = 0; t < sec; t += dt) stepActor(dt); }
+function stepActor(dt) { actor.update(dt, hour); placeFuwa(dt); stepPuffs(dt); const b = R.uBed.value; if (Math.abs(b.x - deform.fold) + Math.abs(b.y - deform.bump) > 1e-4) roomDirty = true; b.set(deform.fold, deform.bump, deform.breath); { const p = props.book, h = p.home.elements; if (actor.hold?.id !== 'book') { const m = tm.makeRotationZ(0.40 * deform.bump).multiply(tm2.copy(p.home).setPosition(0, 0, 0)); m.setPosition(h[12], h[13] + deform.bump * 0.27, h[14]); p.set(m); /* ふくらんだ布団の斜面に沿わせる */ } } shadowTick++; }
+let shadowTick = 0; const tm = new THREE.Matrix4(), tm2 = new THREE.Matrix4(); function sim(name, sec, dt = 1 / 30) { if (name) { actor.auto = false; actor.do(name); } for (let t = 0; t < sec; t += dt) stepActor(dt); }
 const bubble = s => { const e = document.getElementById('say'); if (!e) return; e.textContent = s; e.classList.add('on'); clearTimeout(bubble.t); bubble.t = setTimeout(() => e.classList.remove('on'), 2200); };
 
 // ---- 画面
