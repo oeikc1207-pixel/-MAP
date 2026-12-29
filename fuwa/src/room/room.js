@@ -1,6 +1,6 @@
 // ふわの部屋。部屋・家具・光を組み立てて、ふわを置く。
 import * as THREE from 'three';
-import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
+import { makeView } from './view.js';
 import * as S from '../shaders.js';
 import { createFuwa } from '../fuwa.js';
 import { furTexture, feltTexture, rng } from '../data.js';
@@ -135,14 +135,19 @@ let rt, Wd = 1, Hd = 1, level = 0;
 const LEVELS = mobile ? [[0.85, 4, 1], [0.76, 4, 0.85], [0.68, 4, 0.7], [0.6, 4, 0.55]] : [[1, 4, 1], [0.8, 4, 0.8], [0.65, 4, 0.6]]; // [解像度の倍率, ふちのなめらかさ, 毛と房の量]。重い時だけ1段ずつ下げる
 function target() { const [scale, samples] = LEVELS[level]; rt?.dispose(); rt = new THREE.WebGLRenderTarget(Math.round(Wd * scale), Math.round(Hd * scale), { ...opt, samples }); }
 const setLevel = l => { level = l; target(); };
-const controls = new OrbitControls(camera, canvas); Object.assign(controls, { enablePan: true, screenSpacePanning: true, zoomToCursor: true, enableDamping: true, dampingFactor: 0.2, minPolarAngle: 0.12, maxPolarAngle: 1.5, minDistance: 4.4 });
-// 見ている点が、部屋の外へ出ていかないようにする
-const keep = V3(); function keepIn() { const p = controls.target; keep.set(Math.max(-3.3, Math.min(3.3, p.x)), Math.max(0.45, Math.min(3.4, p.y)), Math.max(-3.3, Math.min(3.3, p.z))).sub(p); if (keep.lengthSq() > 1e-8) { p.add(keep); camera.position.add(keep); } }
+// 画面のその場所にある物の位置。軽くするため、家具はおおまかな箱で調べる
+const ray = new THREE.Raycaster(), aim = (x, y) => ray.setFromCamera(new THREE.Vector2(x / innerWidth * 2 - 1, 1 - y / innerHeight * 2), camera), rb = new THREE.Box3(), rl = new THREE.Ray(), up = V3(0, 1, 0);
+function pick(x, y) { aim(x, y); const { origin: o, direction: d } = ray.ray; let t = 1e9; const at = k => { if (k > 0.5 && k < t) t = k; }; const inside = (k, f) => { const p = V3().copy(d).multiplyScalar(k).add(o); if (f(p)) at(k); }, E = W.RS + 0.05;
+  if (d.y < 0) inside(-o.y / d.y, p => Math.abs(p.x) < E && Math.abs(p.z) < E); inside((-W.RS - o.x) / d.x, p => p.y > 0 && p.y < W.WALL_H && Math.abs(p.z) < E); inside((-W.RS - o.z) / d.z, p => p.y > 0 && p.y < W.WALL_H && Math.abs(p.x) < E);
+  for (const i of items) { rl.origin.copy(o).sub(V3(i.x, 0, i.z)).applyAxisAngle(up, -i.rot); rl.direction.copy(d).applyAxisAngle(up, -i.rot); for (const [a, b, c, w, h, l] of CATALOG[i.id].occ) { const q = rl.intersectBox(rb.set(V3(a - w, b - h, c - l), V3(a + w, b + h, c + l)), V3()); if (q) at(q.distanceTo(rl.origin)); } }
+  const f = ray.ray.intersectSphere(new THREE.Sphere(center, 0.72), V3()); if (f) at(f.distanceTo(o)); return t < 1e8 ? V3().copy(d).multiplyScalar(t).add(o) : null; }
+let follow = true, seeing = 'near'; // seeing: near=ふわを追う, whole=全体, free=自分で動かした（ここからは勝手に動かさない）
+const controls = makeView({ camera, canvas, pick, onTap: (x, y) => tap(x, y), onFree: () => { follow = false; seeing = 'free'; flyFrom = null; } });
 let whole = 30, near = 14;
 function resize() { const w = innerWidth, h = innerHeight; if (w < 2 || h < 2) return; const dpr = Math.min(devicePixelRatio, mobile ? 1.75 : 2); Wd = Math.round(w * dpr); Hd = Math.round(h * dpr); renderer.setPixelRatio(dpr); renderer.setSize(w, h, false); target(); camera.aspect = w / h; camera.updateProjectionMatrix(); const t = Math.tan(camera.fov * Math.PI / 360), a = camera.aspect; whole = Math.max(4.6 / t, 5.35 / (t * a)); near = Math.max(2.6 / t, 2.15 / (t * a)); controls.maxDistance = whole * 1.15; }
-function look(yaw, pitch, dist, at) { controls.target.copy(at); camera.position.set(Math.sin(yaw) * Math.cos(pitch), Math.sin(pitch), Math.cos(yaw) * Math.cos(pitch)).multiplyScalar(dist).add(at); controls.update(); }
+const look = (yaw, pitch, dist, at) => controls.set(yaw, pitch, dist, at);
 // 視点をなめらかに移す
-let flyFrom = null, flyT = 0; const orb = () => { const d = camera.position.clone().sub(controls.target), r = d.length(); return { at: controls.target.clone(), r, yaw: Math.atan2(d.x, d.z), pitch: Math.asin(d.y / r) }; };
+let flyFrom = null, flyT = 0; const orb = () => ({ at: controls.cur.T.clone(), r: controls.cur.r, yaw: controls.cur.yaw, pitch: controls.cur.pitch }), keep = V3();
 function fly(name, sec = 1.6) { const a = orb(); views[name](); const b = orb(); b.yaw = a.yaw + Math.atan2(Math.sin(b.yaw - a.yaw), Math.cos(b.yaw - a.yaw)); flyFrom = { a, b, sec }; flyT = 0; stepFly(0); } // 近い方へ回りながら移る
 function stepFly(dt) { if (!flyFrom) return; flyT = Math.min(1, flyT + dt / flyFrom.sec); const k = flyT * flyT * flyT * (flyT * (flyT * 6 - 15) + 10), { a, b } = flyFrom, mix = (p, q) => p + (q - p) * k; look(mix(a.yaw, b.yaw), mix(a.pitch, b.pitch), a.r * Math.pow(b.r / a.r, k), keep.copy(a.at).lerp(b.at, k)); if (flyT >= 1) flyFrom = null; }
 const views = { whole: () => look(0.72, 0.5, whole, V3(-0.35, 1.25, -0.35)), near: () => look(0.62, 0.3, near, V3(center.x, Math.max(1.0, center.y), center.z)) };
@@ -168,22 +173,19 @@ export function draw(t) {
 }
 addEventListener('resize', resize); resize(); setHour(test ? 'day' : hourNow()); refresh(); views.whole();
 document.getElementById('wait')?.remove();
-let want = hour, wake = 0, drag = -1e9, follow = true, seeing = 'near'; /* near=ふわを追う, whole=全体, free=自分で動かした */ const touch = () => { wake = performance.now(); }, focus = center.clone(), delta = V3();
-// カメラがふわを追いかける。しばらく触っていなければ、見やすい角度へゆっくり回る
+let want = hour, wake = 0; const touch = () => { wake = performance.now(); }, focus = center.clone(), delta = V3();
+// 「ふわ」の時だけ、カメラがふわを追いかけて、見やすい角度へゆっくり回る
 const ANGLE = { pc: 0.06, cocoa: 0.12, read: 0.36, water: 0.02, dance: 0.55, sleep: 0.45, sofa: 0.72 };
-function stepCamera(dt) { delta.copy(center); delta.y = Math.max(1, center.y); delta.sub(focus).multiplyScalar(1 - Math.exp(-dt * 2.2)); focus.add(delta); if (!follow || flyFrom) return; controls.target.add(delta); camera.position.add(delta); const y = ANGLE[actor.doing]; if (y === undefined || performance.now() - drag < 9000) return; const o = orb(), d = Math.atan2(Math.sin(y - o.yaw), Math.cos(y - o.yaw)), k = 1 - Math.exp(-dt * 0.9); look(o.yaw + Math.max(-0.5 * dt, Math.min(0.5 * dt, d * k)), o.pitch + (0.24 - o.pitch) * k * 0.6, o.r, keep.copy(o.at)); }
+function stepCamera(dt) { delta.copy(center); delta.y = Math.max(1, center.y); delta.sub(focus).multiplyScalar(1 - Math.exp(-dt * 2.2)); focus.add(delta); if (!follow || flyFrom) return; controls.shift(delta); const y = ANGLE[actor.doing]; if (y === undefined) return; const g = controls.goal, k = 1 - Math.exp(-dt * 0.9); g.yaw += Math.max(-0.5 * dt, Math.min(0.5 * dt, (y - g.yaw) * k)); g.pitch += (0.24 - g.pitch) * k * 0.6; }
 // タップ: ふわなら返事、家具や小物なら、そこへ行く
-const ray = new THREE.Raycaster(), TAP = { desk: 'pc', chair: 'sofa', bed: 'read', rug: 'dance', bunny: 'sleep', can: 'water', mug: 'cocoa', book: 'read' }; let down = null; const fingers = new Set();
-canvas.addEventListener('pointerdown', e => { fingers.add(e.pointerId); down = fingers.size === 1 ? [e.clientX, e.clientY, performance.now()] : null; if (fingers.size > 1) { follow = false; seeing = 'free'; } }); // 2本指で動かしたら、追いかけるのをやめる
-for (const n of ['pointerup', 'pointercancel']) addEventListener(n, e => { fingers.delete(e.pointerId); if (n === 'pointerup' && down && e.target === canvas && performance.now() - down[2] < 400 && Math.hypot(e.clientX - down[0], e.clientY - down[1]) < 9) tap(e.clientX, e.clientY); down = null; });
-canvas.addEventListener('pointermove', e => { if (e.buttons && !down || down && Math.hypot(e.clientX - down[0], e.clientY - down[1]) > 9) drag = performance.now(); });
-function tap(x, y) { ray.setFromCamera(new THREE.Vector2(x / innerWidth * 2 - 1, 1 - y / innerHeight * 2), camera); const s = new THREE.Sphere(center.clone(), 0.72), h = ray.ray.intersectSphere(s, V3()), me = h ? h.distanceTo(camera.position) : 1e9; let best = 1e9, id = ''; for (const [n, o] of [...items.map(i => [i.id, i.mesh]), ...Object.entries(props).map(([n, p]) => [n, p.g])]) { if (!TAP[n] || actor.hold?.id === n) continue; const r = ray.intersectObject(o, true).filter(q => !q.object.geometry.isInstancedBufferGeometry)[0]; if (r && r.distance < best - (CATALOG[n] ? 0 : 0.15)) { best = r.distance; id = n; } } if (me < best) actor.poke(); else if (id) command(TAP[id]); }
+const TAP = { desk: 'pc', chair: 'sofa', bed: 'read', rug: 'dance', bunny: 'sleep', can: 'water', mug: 'cocoa', book: 'read' };
+function tap(x, y) { aim(x, y); const s = new THREE.Sphere(center.clone(), 0.72), h = ray.ray.intersectSphere(s, V3()), me = h ? h.distanceTo(camera.position) : 1e9; let best = 1e9, id = ''; for (const [n, o] of [...items.map(i => [i.id, i.mesh]), ...Object.entries(props).map(([n, p]) => [n, p.g])]) { if (!TAP[n] || actor.hold?.id === n) continue; const r = ray.intersectObject(o, true).filter(q => !q.object.geometry.isInstancedBufferGeometry)[0]; if (r && r.distance < best - (CATALOG[n] ? 0 : 0.15)) { best = r.distance; id = n; } } if (me < best) actor.poke(); else if (id) command(TAP[id]); }
 function command(n) { if (n === 'auto') { actor.auto = true; if (actor.doing !== 'idle') actor.do('idle'); } else { actor.auto = true; actor.do(n); } touch(); }
-document.querySelectorAll('[data-do]').forEach(b => b.addEventListener('click', () => { command(b.dataset.do); if (seeing === 'free') { seeing = 'near'; follow = true; fly('near'); } drag = -1e9; }));
+document.querySelectorAll('[data-do]').forEach(b => b.addEventListener('click', () => { command(b.dataset.do); if (seeing === 'free') { seeing = 'near'; follow = true; fly('near'); } }));
 const nowEl = document.getElementById('now'), sayEl = document.getElementById('say'); let nowText = ''; const q3 = V3();
 function stepUI() { if (actor.now !== nowText) { nowText = actor.now; if (nowEl) nowEl.textContent = nowText; } if (sayEl?.classList.contains('on')) { q3.setFromMatrixPosition(fuwa.rig.byName.head.matrixWorld).addScaledVector(V3(0, 1, 0), 0.95).project(camera); sayEl.style.transform = `translate(${(q3.x * 0.5 + 0.5) * innerWidth}px,${(0.5 - q3.y * 0.5) * innerHeight}px) translate(-50%,-100%)`; } }
-for (const e of ['pointerdown', 'pointermove', 'wheel']) addEventListener(e, ev => { if (e !== 'pointermove' || ev.buttons) { touch(); if (ev.target === canvas) flyFrom = null; } }, { passive: true });
-document.querySelectorAll('[data-hour]').forEach(b => b.addEventListener('click', () => { want = b.dataset.hour; })); document.querySelectorAll('[data-view]').forEach(b => b.addEventListener('click', () => { seeing = b.dataset.view; follow = seeing === 'near'; drag = performance.now(); fly(b.dataset.view); }));
+for (const e of ['pointerdown', 'pointermove', 'wheel']) addEventListener(e, ev => { if (e !== 'pointermove' || ev.buttons) { touch(); } }, { passive: true });
+document.querySelectorAll('[data-hour]').forEach(b => b.addEventListener('click', () => { want = b.dataset.hour; })); document.querySelectorAll('[data-view]').forEach(b => b.addEventListener('click', () => { seeing = b.dataset.view; follow = seeing === 'near'; fly(b.dataset.view); }));
 window.room = { applyPose, ZERO, actor, sim, deform, setLevel, walls, fly, samples: () => rt.samples, scene, U, R, W, items, props, style, controls, applyStyle, refresh, setHour: h => setHour(h), views, look, camera, renderer, fuwa, pos, setFace: v => { face = v; }, draw: t => { draw(t); renderer.getContext().finish(); }, V3, get size() { return [rt.width, rt.height]; }, near: () => near };
 // ---- くり返し。さわって10秒たったら、描く回数を減らす。画面を離れたら止める
 if (!test) {
@@ -193,7 +195,7 @@ if (!test) {
   let last = 0, clock = 0, id = 0; const fps = document.getElementById('fps'); let n = 0, acc = 0;
   const loop = t => {
     id = requestAnimationFrame(loop); const busy = flyFrom || t - wake < 10000, rest = actor.doing === 'sleep' && actor.A.tilt > 0.9, gap = busy ? 0 : rest ? 1000 / 15 : 1000 / 30; if (t - last < gap - 4) return;
-    const raw = (t - last) / 1000 || 0.016, dt = Math.min(0.1, raw); last = t; if (busy && raw < 1) adapt(raw * 1000); clock += dt; setHour(want, 1 - Math.exp(-dt / 0.6)); dense = busy; stepActor(dt); stepFly(dt); stepCamera(dt); controls.dampingFactor = 1 - Math.exp(-dt / 0.05); controls.update(); if (!flyFrom) keepIn(); stepWalls(dt); draw(clock); stepUI();
+    const raw = (t - last) / 1000 || 0.016, dt = Math.min(0.1, raw); last = t; if (busy && raw < 1) adapt(raw * 1000); clock += dt; setHour(want, 1 - Math.exp(-dt / 0.6)); dense = busy; stepActor(dt); stepFly(dt); stepCamera(dt); if (!flyFrom) controls.update(dt); stepWalls(dt); draw(clock); stepUI();
     if (busy) { n++; acc += raw; if (acc > 0.5) { fps.textContent = Math.round(n / acc) + 'fps'; n = acc = 0; } }
   };
   const start = () => { cancelAnimationFrame(id); last = performance.now(); touch(); id = requestAnimationFrame(loop); };
