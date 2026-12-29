@@ -36,7 +36,7 @@ export function applyPose(rig, p, x, z, yaw, hand = null, foot = null, dt = 1) {
 const m2 = new THREE.Matrix4();
 
 // ---- 決まった姿勢（T を書きかえる）
-export const SLEEP = { y: 0.77, z: 0.26, tilt: 1.13 }, READ = { y: 0.72, z: -0.56, tilt: 0.10 }; // ベッドの中での場所と傾き
+export const SLEEP = { y: 0.77, z: 0.26, tilt: 1.13 }, READ = { y: 0.72, z: -0.56, tilt: 0.10, edge: 0.18 }; // ベッドの中での場所と傾き。edge: 本を取る時に、ふちに座る場所
 export function sleepPose(T) { T.fL = [0.19, 0.11, 0.05]; T.fR = [-0.19, 0.11, 0.05]; T.head = [0.36, 0, 0.05]; T.chest = [0.06, 0, 0]; T.hL = [0.42, 0.62, 0.46]; T.hR = [-0.42, 0.62, 0.46]; T.el = 1.8; T.sk = [0, 0, 0, 0]; }
 // 腰かける: すそが、ひざの上に広がって前に出る。足はその先
 export function sitPose(T, { z = 0.62, y = 0.13, toe = -0.75, lap = 0.95 } = {}) { T.fL = [0.185, y, z]; T.fR = [-0.185, y, z]; T.tL = [toe, 0.10, 0]; T.tR = [toe, -0.10, 0]; T.knee = [0, y - 0.13 + 0.16 * Math.sin(-toe), z - 0.05 - 0.17 * Math.sin(-toe)]; T.sk = [lap, 0, 0.16, 0.16]; T.hL = [0.50, 0.58, 0.30]; T.hR = [-0.50, 0.58, 0.30]; T.sq = 0.97; }
