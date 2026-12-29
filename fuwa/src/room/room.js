@@ -17,7 +17,7 @@ const test = /noauto/.test(location.hash), mobile = matchMedia('(pointer: coarse
 const TUFTS = +(new URLSearchParams(location.search).get('tufts') ?? (mobile ? 0.65 : 1));
 const canvas = document.getElementById('view'), renderer = new THREE.WebGLRenderer({ canvas, antialias: false, powerPreference: 'high-performance', preserveDrawingBuffer: test });
 renderer.autoClear = false; renderer.outputColorSpace = THREE.LinearSRGBColorSpace;
-const camera = new THREE.PerspectiveCamera(30, 1, 3, 130), scene = new THREE.Scene(), sFuwa = new THREE.Scene(), sRoom = new THREE.Scene();
+const camera = new THREE.PerspectiveCamera(30, 1, 1, 130), scene = new THREE.Scene(), sFuwa = new THREE.Scene(), sRoom = new THREE.Scene();
 const V3 = (x = 0, y = 0, z = 0) => new THREE.Vector3(x, y, z), F = v => ({ value: v });
 
 // ---- 光。鍵になる光は、部屋の右手前の上から（向きは固定）
@@ -26,7 +26,7 @@ const U = { uCam: F(camera.position), uKeyDir: F(L), uKeyCol: F(V3()), uSH: F(Ar
   uShadowMat: F(new THREE.Matrix4()), uShadow: F(null), uShadowSoft: F(0.011), uShadowBias: F(0.0045), uShadowAmt: F(0.8), uFrame: F(0), uPix: F(0.001),
   uSunDir: F(V3(0, 1, 0)), uSunCol: F(V3()), uPtPos: F([V3(0, -9, 0), V3(0, -9, 0), V3(0, -9, 0)]), uPtCol: F([V3(), V3(), V3()]), uRoomLit: F(V3(1, 1, 1)), uHero: F(V3()), uWin: F(new THREE.Vector4(W.WIN.z, W.WIN.y, W.WIN.w, W.WIN.h)) };
 const depthRT = n => new THREE.WebGLRenderTarget(n, n, { depthTexture: new THREE.DepthTexture(n, n, THREE.UnsignedIntType), minFilter: THREE.NearestFilter, magFilter: THREE.NearestFilter });
-const fuwaRT = depthRT(mobile ? 1024 : 2048), roomRT = depthRT(mobile ? 1536 : 2560); U.uShadow.value = fuwaRT.depthTexture;
+const fuwaRT = depthRT(mobile ? 1024 : 2048), roomRT = depthRT(mobile ? 1536 : 2560); { const d = roomRT.depthTexture; d.compareFunction = THREE.LessEqualCompare; d.minFilter = d.magFilter = THREE.LinearFilter; } U.uShadow.value = fuwaRT.depthTexture;
 const fuwaCam = new THREE.OrthographicCamera(-1.55, 1.55, 1.55, -1.55, 1, 7), roomCam = new THREE.OrthographicCamera(-5.2, 5.2, 5.2, -5.2, 1, 17);
 roomCam.position.copy(L).multiplyScalar(9).add(V3(-0.2, 1.4, -0.2)); roomCam.lookAt(-0.2, 1.4, -0.2); roomCam.updateMatrixWorld();
 
@@ -46,11 +46,15 @@ function halo(P, C) { const H = new THREE.InstancedBufferGeometry(); H.setAttrib
 const style = { wall: 0, floor: 0, curtain: 0 }, shellPal = Array.from({ length: 10 }, () => V3());
 function applyStyle() { const set = (i, h) => shellPal[i].copy(hex(h)); set(0, W.STYLE.wall[style.wall][1]); set(1, '#fbf4ee'); set(2, W.STYLE.floor[style.floor][1]); set(3, '#b9c4d6'); set(4, W.STYLE.curtain[style.curtain]); set(5, '#e9bb87'); set(8, '#f7dfc3'); set(9, '#f3bba9'); set(6, '#ffe0a0'); set(7, '#93b05c'); R.uFloor.value = W.STYLE.floor[style.floor][2]; }
 applyStyle();
-{ const m = new THREE.Mesh(W.shell(), roomMat(shellPal)); m.frustumCulled = false; m.renderOrder = 3; scene.add(m); const gl = W.garland(), g = new THREE.Mesh(gl, roomMat([hex('#ffe6bf'), hex('#e8d5bd'), ...shellPal.slice(2)])); g.renderOrder = 3; scene.add(g);
+// 壁。カメラが壁の裏に回ったら、その壁と、そこについている物をまとめて消す
+const walls = { left: { set: [], fade: 1 }, back: { set: [], fade: 1 } };
+function wallMesh(g, w, pal, frag) { const m = new THREE.Mesh(g, roomMat(pal, {}, frag)); m.renderOrder = 3; scene.add(m); if (w) { const u = F(1); m.userData = { solid: m.material, clear: roomMat(pal, { uFade: u }, frag, { defines: { FADE: 1 } }), u }; walls[w].set.push(m); } return m; }
+function stepWalls(dt) { for (const [k, axis] of [['left', 'x'], ['back', 'z']]) { const w = walls[k], to = camera.position[axis] < -W.RS - 0.02 ? 0 : 1; w.fade += Math.max(-dt / 0.28, Math.min(dt / 0.28, to - w.fade)); for (const m of w.set) { m.visible = w.fade > 0.01; if (m.userData.u) { m.material = w.fade < 1 ? m.userData.clear : m.userData.solid; m.userData.u.value = w.fade; } else m.visible = w.fade > 0.5; } } }
+{ const sh = W.shell(), gl = W.garland(); wallMesh(sh.floor, null, shellPal); wallMesh(sh.left, 'left', shellPal); wallMesh(sh.back, 'back', shellPal); wallMesh(gl, 'left', [hex('#ffe6bf'), hex('#e8d5bd'), ...shellPal.slice(2)]);
   const P = [], C = [], spot = (p, r, c, k) => { P.push(...p, r); C.push(...c, k); }, warm = [0.20, 0.115, 0.04]; for (const p of gl.userData.spots) spot(p, 0.13, warm, 0); spot([-W.RS + 0.2, W.WIN.y - W.WIN.h + 0.42, W.WIN.z + W.WIN.w - 0.14], 0.8, [0.16, 0.095, 0.035], 1); spot([-W.RS + 0.24, 3.47, -2.74], 0.7, [0.13, 0.08, 0.03], 1);
-  scene.add(halo(P, C));
+  { const h = halo(P, C); scene.add(h); walls.left.set.push(h); h.userData = {}; }
   const fs = new THREE.Mesh(new THREE.PlaneGeometry(16, 16).rotateX(-Math.PI / 2).translate(0, -0.31, 0), raw(W.floorShadowVert, W.floorShadowFrag, { uK: F(1) }, {})); fs.frustumCulled = false; fs.renderOrder = 0; scene.add(fs);
-  const v = new THREE.PlaneGeometry(2 * W.WIN.w, 2 * W.WIN.h); v.setAttribute('aMat', new THREE.Float32BufferAttribute(new Float32Array(16), 4)); const win = new THREE.Mesh(v, roomMat(shellPal, {}, W.viewFrag)); win.position.set(-W.RS - 0.12, W.WIN.y, W.WIN.z); win.rotation.y = Math.PI / 2; win.renderOrder = 4; scene.add(win); }
+  const v = new THREE.PlaneGeometry(2 * W.WIN.w, 2 * W.WIN.h); v.setAttribute('aMat', new THREE.Float32BufferAttribute(new Float32Array(16), 4)); const win = wallMesh(v, 'left', shellPal, W.viewFrag); win.position.set(-W.RS - 0.12, W.WIN.y, W.WIN.z); win.rotation.y = Math.PI / 2; win.renderOrder = 4; }
 
 // ---- 家具。{ id, x, z, rot, c } の並びがすべて。変えたら refresh()
 const items = [], props = {};
@@ -61,24 +65,27 @@ function build(id, c) { const g = geometryOf(id), pal = paletteOf(id, c), u = { 
     G.setAttribute('position', new THREE.Float32BufferAttribute(P.flat(), 3)); G.setAttribute('normal', new THREE.Float32BufferAttribute(N.flat(), 3)); G.setAttribute('aMat', new THREE.Float32BufferAttribute(P.flatMap(() => [slot, 2, 0, 1]), 4)); G.setIndex(I); G.setAttribute('iA', new THREE.InstancedBufferAttribute(t.A, 4)); G.setAttribute('iN', new THREE.InstancedBufferAttribute(t.Q, 3)); G.setAttribute('iB', new THREE.InstancedBufferAttribute(t.B, 3)); G.instanceCount = t.n; g.computeBoundingSphere(); G.boundingSphere = g.boundingSphere.clone(); G.boundingSphere.radius += 0.15;
     const rows = Math.ceil(t.n / 256), lt = new THREE.WebGLRenderTarget(256, rows, { minFilter: THREE.NearestFilter, magFilter: THREE.NearestFilter, depthBuffer: false }), sz = F(new THREE.Vector2(1, 0)), k = new THREE.Mesh(G, roomMat(pal, { ...u, uLight: F(lt.texture), uSz: sz }, W.tuftFrag, { defines: { TUFT: 1 } })); k.renderOrder = 1.5; m.add(k);
     const pg = new THREE.BufferGeometry(); pg.setAttribute('position', new THREE.BufferAttribute(t.A, 4)); pg.setAttribute('iN', new THREE.BufferAttribute(t.Q, 3)); pg.setAttribute('iB', new THREE.BufferAttribute(t.B, 3));
-    const p = new THREE.Points(pg, new THREE.RawShaderMaterial({ glslVersion: THREE.GLSL3, vertexShader: W.lightVert, fragmentShader: W.lightFrag, defines: { ROOM: 1, RT: 5, LITE: 1 }, uniforms: { ...R, uPal: F(pal), uRows: F(rows), uSlot: F(slot) }, depthTest: false, depthWrite: false })), ps = new THREE.Scene(); p.frustumCulled = false; p.matrixAutoUpdate = false; ps.add(p); m.userData.tuft = { G, lt, sz, p, ps, n: t.n, size: size * 0.06 / Math.sqrt(TUFTS) }; }
+    const p = new THREE.Points(pg, new THREE.RawShaderMaterial({ glslVersion: THREE.GLSL3, vertexShader: W.lightVert, fragmentShader: W.lightFrag, defines: { ROOM: 1, RT: 5, LITE: 1 }, uniforms: { ...R, uPal: F(pal), uRows: F(rows), uSlot: F(slot) }, depthTest: false, depthWrite: false })), ps = new THREE.Scene(); p.frustumCulled = false; p.matrixAutoUpdate = false; ps.add(p); m.userData.tuft = { G, lt, sz, p, ps, pg, src: { A: t.A.slice(), Q: t.Q.slice(), B: t.B.slice() }, cur: t, all: t.n, n: t.n, size: size * 0.06 / Math.sqrt(TUFTS) }; }
   return { m, u }; }
 function addItem(o) { const { m, u } = build(o.id, o.c), s = new THREE.Mesh(m.geometry, depthMat), it = { ...o, mesh: m, shadow: s, u }; m.userData.item = it; scene.add(m); if (!CATALOG[o.id].flat) sRoom.add(s); items.push(it); place(it); return it; }
 // 手に持てる小物: うさぎ、じょうろ、本。家具とは別に動かせる
 function addProp(id, p, rot, k = 1) { const { m } = build(id, 0), s = new THREE.Mesh(m.geometry, depthMat); for (const q of [m, s]) { q.position.set(...p); q.rotation.set(...rot); q.scale.setScalar(k); q.updateMatrixWorld(); } scene.add(m); sRoom.add(s); props[id] = { m, s }; }
 function place(it) { for (const m of [it.mesh, it.shadow]) { m.position.set(it.x, 0, it.z); m.rotation.y = it.rot; m.updateMatrixWorld(); } }
 let lights = [];
+const COVER = { bed: [1.0, 1.42], shelf: [0.95, 0.2], chair: [0.52, 0.52], cushion: [0.36, 0.36] }; // 下が見えない範囲 [半幅, 半奥行]
+function hideTufts() { for (const it of items) { const f = it.mesh.userData.tuft; if (!f || !CATALOG[it.id].flat) continue; const on = items.filter(o => COVER[o.id]), c = Math.cos(it.rot), s = Math.sin(it.rot), under = i => { const a = f.src.A[i * 4], b = f.src.A[i * 4 + 2], X = it.x + a * c + b * s, Z = it.z - a * s + b * c; return on.some(o => { const C = Math.cos(o.rot), Q = Math.sin(o.rot), dx = X - o.x, dz = Z - o.z; return Math.abs(dx * C - dz * Q) < COVER[o.id][0] && Math.abs(dx * Q + dz * C) < COVER[o.id][1]; }); }; let k = 0; const put = i => { for (const [n, q] of [['A', 4], ['Q', 3], ['B', 3]]) for (let e = 0; e < q; e++) f.cur[n][k * q + e] = f.src[n][i * q + e]; k++; }; for (let i = 0; i < f.all; i++) if (!under(i)) put(i); f.n = k; for (const [g, n] of [[f.G, 'iA'], [f.G, 'iN'], [f.G, 'iB'], [f.pg, 'position'], [f.pg, 'iN'], [f.pg, 'iB']]) g.attributes[n].needsUpdate = true; } }
 function refresh() { // 家具の影と、まわりの暗さを計算し直す（動かした時だけ）
-  rev++; W.bakeVoxels(vox, items); renderer.setRenderTarget(roomRT); renderer.clear(); renderer.render(sRoom, roomCam);
+  rev++; hideTufts(); W.bakeVoxels(vox, items); renderer.setRenderTarget(roomRT); renderer.clear(); renderer.render(sRoom, roomCam);
   lights = [{ p: V3(-W.RS + 0.42, W.WIN.y - W.WIN.h + 0.5, W.WIN.z + W.WIN.w - 0.14), color: [1.0, 0.68, 0.38], power: 1 }, { p: V3(-W.RS + 0.42, 3.42, -2.74), color: [1.0, 0.70, 0.42], power: 0.5 }, { p: V3(-W.RS + 0.6, W.WIN.y + 0.3, W.WIN.z), color: [1.0, 0.70, 0.40], power: 0.35, bulbs: true }]; // 窓台のランプ、星のランプ、豆電球
   U.uPtPos.value.forEach((v, k) => v.copy(lights[k].p));
 }
 const Q = Math.PI / 2;
 export const DEFAULT = [ // もらった部屋の絵の配置
-  { id: 'desk', x: -2.64, z: -1.0, rot: Q, c: 0 }, { id: 'chair', x: -2.2, z: 1.92, rot: Q - 0.2, c: 0 }, { id: 'rug', x: 1.17, z: 0.82, rot: 0, c: 0 }, { id: 'shelf', x: 2.28, z: -3.28, rot: 0, c: 0 }, { id: 'bed', x: 2.28, z: -1.46, rot: 0, c: 0 }, { id: 'cushion', x: -2.3, z: 3.02, rot: 0.08, c: 0 }, { id: 'slippers', x: -1.3, z: 3.02, rot: 0.2, c: 0 },
+  { id: 'desk', x: -2.64, z: -1.0, rot: Q, c: 0 }, { id: 'chair', x: -2.2, z: 1.92, rot: Q - 0.2, c: 0 }, { id: 'rug', x: 0.61, z: 0.62, rot: 0, c: 0 }, { id: 'shelf', x: 2.28, z: -3.28, rot: 0, c: 0 }, { id: 'bed', x: 2.28, z: -1.46, rot: 0, c: 0 }, { id: 'cushion', x: -2.3, z: 3.02, rot: 0.08, c: 0 }, { id: 'slippers', x: -0.8, z: 2.92, rot: 0.2, c: 0 },
 ];
 DEFAULT.forEach(addItem);
-addProp('bunny', [-2.3, 0.29, 3.02], [-0.06, 0.72, 0], 0.6); addProp('can', [-3.33, W.WIN.y - W.WIN.h - 0.02, W.WIN.z - 0.42], [0, 1.9, 0], 0.95); addProp('book', [2.72, 0.93, -0.72], [0.0, 0.5, 0.0], 0.95);
+addProp('bunny', [-2.3, 0.29, 3.02], [-0.06, 0.72, 0], 0.6); addProp('can', [-3.33, W.WIN.y - W.WIN.h - 0.02, W.WIN.z - 0.42], [0, 1.9, 0], 0.95); walls.left.set.push(props.can.m); // 窓台に乗っているので、左の壁と一緒に消える
+addProp('book', [2.62, 0.965, -0.52], [0.05, 0.42, -0.02], 0.95);
 
 // ---- 時間帯
 const cur = { key: V3(), hero: V3(), sun: V3(), sunDir: V3(), lamp: 0, bulbs: 0, sky: [V3(), V3(), V3()], stars: 0, bg: V3(), sh: Array.from({ length: 9 }, () => V3()) }; let hour = 'day';
@@ -110,14 +117,16 @@ let rt, Wd = 1, Hd = 1, level = 0;
 const LEVELS = mobile ? [[0.85, 4, 1], [0.76, 4, 0.85], [0.68, 4, 0.7], [0.6, 4, 0.55]] : [[1, 4, 1], [0.8, 4, 0.8], [0.65, 4, 0.6]]; // [解像度の倍率, ふちのなめらかさ, 毛と房の量]。重い時だけ1段ずつ下げる
 function target() { const [scale, samples] = LEVELS[level]; rt?.dispose(); rt = new THREE.WebGLRenderTarget(Math.round(Wd * scale), Math.round(Hd * scale), { ...opt, samples }); }
 const setLevel = l => { level = l; target(); };
-const controls = new OrbitControls(camera, canvas); Object.assign(controls, { enablePan: false, enableDamping: true, dampingFactor: 0.2, minAzimuthAngle: 0.06, maxAzimuthAngle: 1.5, minPolarAngle: 0.62, maxPolarAngle: 1.47, minDistance: 6 });
+const controls = new OrbitControls(camera, canvas); Object.assign(controls, { enablePan: true, screenSpacePanning: true, zoomToCursor: true, enableDamping: true, dampingFactor: 0.2, minPolarAngle: 0.12, maxPolarAngle: 1.5, minDistance: 4.4 });
+// 見ている点が、部屋の外へ出ていかないようにする
+const keep = V3(); function keepIn() { const p = controls.target; keep.set(Math.max(-3.3, Math.min(3.3, p.x)), Math.max(0.45, Math.min(3.4, p.y)), Math.max(-3.3, Math.min(3.3, p.z))).sub(p); if (keep.lengthSq() > 1e-8) { p.add(keep); camera.position.add(keep); } }
 let whole = 30, near = 14;
 function resize() { const w = innerWidth, h = innerHeight; if (w < 2 || h < 2) return; const dpr = Math.min(devicePixelRatio, mobile ? 1.75 : 2); Wd = Math.round(w * dpr); Hd = Math.round(h * dpr); renderer.setPixelRatio(dpr); renderer.setSize(w, h, false); target(); camera.aspect = w / h; camera.updateProjectionMatrix(); const t = Math.tan(camera.fov * Math.PI / 360), a = camera.aspect; whole = Math.max(4.6 / t, 5.35 / (t * a)); near = Math.max(2.6 / t, 2.15 / (t * a)); controls.maxDistance = whole * 1.15; }
 function look(yaw, pitch, dist, at) { controls.target.copy(at); camera.position.set(Math.sin(yaw) * Math.cos(pitch), Math.sin(pitch), Math.cos(yaw) * Math.cos(pitch)).multiplyScalar(dist).add(at); controls.update(); }
 // 視点をなめらかに移す
-let flyFrom = null, flyT = 0;
-function fly(name, sec = 1.8) { const a = camera.position.clone(), b = controls.target.clone(); views[name](); flyFrom = { a, b, a2: camera.position.clone(), b2: controls.target.clone(), sec }; flyT = 0; camera.position.copy(a); controls.target.copy(b); }
-function stepFly(dt) { if (!flyFrom) return; flyT = Math.min(1, flyT + dt / flyFrom.sec); const k = flyT * flyT * flyT * (flyT * (flyT * 6 - 15) + 10); controls.target.lerpVectors(flyFrom.b, flyFrom.b2, k); camera.position.lerpVectors(flyFrom.a, flyFrom.a2, k); if (flyT >= 1) flyFrom = null; }
+let flyFrom = null, flyT = 0; const orb = () => { const d = camera.position.clone().sub(controls.target), r = d.length(); return { at: controls.target.clone(), r, yaw: Math.atan2(d.x, d.z), pitch: Math.asin(d.y / r) }; };
+function fly(name, sec = 1.6) { const a = orb(); views[name](); const b = orb(); b.yaw = a.yaw + Math.atan2(Math.sin(b.yaw - a.yaw), Math.cos(b.yaw - a.yaw)); flyFrom = { a, b, sec }; flyT = 0; stepFly(0); } // 近い方へ回りながら移る
+function stepFly(dt) { if (!flyFrom) return; flyT = Math.min(1, flyT + dt / flyFrom.sec); const k = flyT * flyT * flyT * (flyT * (flyT * 6 - 15) + 10), { a, b } = flyFrom, mix = (p, q) => p + (q - p) * k; look(mix(a.yaw, b.yaw), mix(a.pitch, b.pitch), a.r * Math.pow(b.r / a.r, k), keep.copy(a.at).lerp(b.at, k)); if (flyT >= 1) flyFrom = null; }
 const views = { whole: () => look(0.72, 0.5, whole, V3(-0.35, 1.25, -0.35)), near: () => look(0.62, 0.3, near, V3(pos.x, 1.0, pos.z)) };
 const clear = new THREE.Color();
 let shadowKey = '';
@@ -127,7 +136,8 @@ function lightTufts() { const key = [cur.key.x, cur.key.z, cur.sun.x, cur.sunDir
 // 遠くて小さく見える時は、房を減らして、そのぶん大きくする
 function tuftLod(it, pxAt, dens) { const f = it.mesh.userData.tuft; if (!f) return; const px = f.size / (pxAt * Math.max(2, camera.position.distanceTo(it.mesh.position))), k = Math.min(1, Math.max(0.85, px / 8)) * (0.35 + 0.65 * dens); f.G.instanceCount = Math.max(1, Math.round(f.n * k)); f.sz.value.set(Math.pow(k, -0.5), 1 - Math.min(1, Math.max(0, (px - 2.5) / 3.5))); const far = px < 5; f.G.setDrawRange(far ? 27 : 0, far ? 9 : 27); }
 export function draw(t) {
-  applyHour(t);
+  applyHour(t); if (test) stepWalls(9);
+  camera.near = Math.min(3, Math.max(0.4, camera.position.distanceTo(controls.target) * 0.12)); camera.updateProjectionMatrix();
   const px = 2 / (2 * Math.tan(camera.fov * Math.PI / 360) * camera.position.distanceTo(tmp.set(pos.x, 1, pos.z))) * rt.height, dens = LEVELS[level][2]; fuwa.cull(camera, mobile ? Math.min(36000, Math.max(8000, 36000 * Math.pow(px / 420, 1.25))) * (0.4 + 0.6 * dens) : Math.min(110000, Math.max(24000, 110000 * Math.pow(px / 820, 1.1)))); fuwa.far(px < 160);
   U.uPix.value = 2 * Math.tan(camera.fov * Math.PI / 360) / rt.height; for (const it of items) tuftLod(it, U.uPix.value, dens);
   const key = `${pos.x.toFixed(3)},${pos.y.toFixed(3)},${pos.z.toFixed(3)},${face.toFixed(3)}`; // ふわの影は、動いた時だけ描き直す
@@ -141,16 +151,16 @@ document.getElementById('wait')?.remove();
 let want = hour, wake = 0; const touch = () => { wake = performance.now(); };
 for (const e of ['pointerdown', 'pointermove', 'wheel']) addEventListener(e, ev => { if (e !== 'pointermove' || ev.buttons) { touch(); if (ev.target === canvas) flyFrom = null; } }, { passive: true });
 document.querySelectorAll('[data-hour]').forEach(b => b.addEventListener('click', () => { want = b.dataset.hour; })); document.querySelectorAll('[data-view]').forEach(b => b.addEventListener('click', () => fly(b.dataset.view)));
-window.room = { setLevel, samples: () => rt.samples, scene, U, R, W, items, props, style, controls, applyStyle, refresh, setHour: h => setHour(h), views, look, camera, renderer, fuwa, pos, setFace: v => { face = v; }, draw: t => { draw(t); renderer.getContext().finish(); }, V3, get size() { return [rt.width, rt.height]; }, near: () => near };
+window.room = { setLevel, walls, fly, samples: () => rt.samples, scene, U, R, W, items, props, style, controls, applyStyle, refresh, setHour: h => setHour(h), views, look, camera, renderer, fuwa, pos, setFace: v => { face = v; }, draw: t => { draw(t); renderer.getContext().finish(); }, V3, get size() { return [rt.width, rt.height]; }, near: () => near };
 // ---- くり返し。さわって10秒たったら、描く回数を減らす。画面を離れたら止める
 if (!test) {
   // 下げても速くならない時（省電力で30コマに制限されている等）は、元に戻してもう触らない
   let win = [], before = 0, useless = 0, lock = false;
-  const adapt = ms => { if (lock || win.push(ms) < 20) return; const avg = win.reduce((a, b) => a + b) / win.length; win = []; if (before) { useless = avg > before * 0.93 ? useless + 1 : 0; before = 0; if (useless >= 2) { lock = true; setLevel(Math.max(0, level - 2)); return; } } if (avg > 20.5 && level < LEVELS.length - 1) { before = avg; setLevel(level + 1); } };
+  const adapt = ms => { if (lock || win.push(ms) < 20) return; const avg = win.reduce((a, b) => a + b) / win.length; win = []; if (before) { useless = avg > before * 0.93 ? useless + 1 : 0; before = 0; if (useless >= 2) { lock = true; setLevel(Math.max(0, level - 2)); return; } } if (avg > 18.4 && level < LEVELS.length - 1) { before = avg; setLevel(level + 1); } };
   let last = 0, clock = 0, id = 0; const fps = document.getElementById('fps'); let n = 0, acc = 0;
   const loop = t => {
     id = requestAnimationFrame(loop); const busy = flyFrom || t - wake < 10000, gap = busy ? 0 : 1000 / 15; if (t - last < gap - 4) return;
-    const raw = (t - last) / 1000 || 0.016, dt = Math.min(0.1, raw); last = t; if (busy && raw < 1) adapt(raw * 1000); clock += dt; setHour(want, 1 - Math.exp(-dt / 0.6)); stepFly(dt); controls.dampingFactor = 1 - Math.exp(-dt / 0.05); controls.update(); draw(clock);
+    const raw = (t - last) / 1000 || 0.016, dt = Math.min(0.1, raw); last = t; if (busy && raw < 1) adapt(raw * 1000); clock += dt; setHour(want, 1 - Math.exp(-dt / 0.6)); stepFly(dt); controls.dampingFactor = 1 - Math.exp(-dt / 0.05); controls.update(); if (!flyFrom) keepIn(); stepWalls(dt); draw(clock);
     if (busy) { n++; acc += raw; if (acc > 0.5) { fps.textContent = Math.round(n / acc) + 'fps'; n = acc = 0; } }
   };
   const start = () => { cancelAnimationFrame(id); last = performance.now(); touch(); id = requestAnimationFrame(loop); };
