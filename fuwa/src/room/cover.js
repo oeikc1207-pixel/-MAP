@@ -3,13 +3,13 @@ import * as THREE from 'three';
 import { makeRig } from '../rig.js';
 import { BONE } from '../dims.js';
 import { applyPose, ZERO, SLEEP, sleepPose } from './pose.js';
-const clamp = (v, a, b) => Math.max(a, Math.min(b, v)), mix = (a, b, k) => a + (b - a) * k, sin = Math.sin, cos = Math.cos;
+const clamp = (v, a, b) => Math.max(a, Math.min(b, v)), mix = (a, b, k) => a + (b - a) * k, ease = u => u * u * (3 - 2 * u), sin = Math.sin, cos = Math.cos;
 const C = 0.04, X0 = -1.4, Z0 = -1.0, NX = 71, NZ = 68, EDGE = 1.05, FOOT = 1.50; // 高さの地図のます目、ベッドのはし
 
 export function coverGeometry(pos, bi, bw, knit) { // pos/bi/bw: ふわの粗い体
   const rig = makeRig(), T = ZERO(); sleepPose(T); applyPose(rig, { ...T, y: SLEEP.y, tilt: SLEEP.tilt }, 0, SLEEP.z, 0); rig.update();
   const arms = new Set(['armL', 'foreL', 'handL', 'armR', 'foreR', 'handR'].map(n => BONE[n])), raw = new Float32Array(NX * NZ).fill(0.6), p = new THREE.Vector3(), v = new THREE.Vector3();
-  for (let k = 0; k < NZ; k++) for (let i = 0; i < NX; i++) { const x = Math.abs(X0 + i * C), z = Z0 + k * C; raw[i + k * NX] = x > EDGE - 0.02 || z > FOOT - 0.02 ? 0.3 : z > 0.50 && x < 0.94 ? 1.03 : 0.68; } // マットと、足元によせた布団
+  for (let k = 0; k < NZ; k++) for (let i = 0; i < NX; i++) { const x = Math.abs(X0 + i * C), z = Z0 + k * C; raw[i + k * NX] = x > EDGE - 0.02 || z > FOOT - 0.02 ? 0.3 : z > 0.10 && x < 0.94 ? 0.68 + 0.41 * ease(clamp((z - 0.04) / 0.34, 0, 1)) : 0.68; } // マットと、足元によせた布団
   for (let n = 0; n < pos.length / 3; n++) { let a = 0; p.set(0, 0, 0); for (let k = 0; k < 4; k++) { const b = bi[n * 4 + k], w = bw[n * 4 + k] / 255; if (!w) continue; if (arms.has(b)) a += w; p.addScaledVector(v.fromArray(pos, n * 3).applyMatrix4(rig.mats[b]), w); } if (a > 0.3) continue;
     const i = Math.round((p.x - X0) / C), k = Math.round((p.z - Z0) / C); for (let dk = -1; dk <= 1; dk++) for (let di = -1; di <= 1; di++) { const q = i + di + (k + dk) * NX; if (i + di >= 0 && i + di < NX && k + dk >= 0 && k + dk < NZ && Math.abs(p.x) < EDGE) raw[q] = Math.max(raw[q], p.y + 0.045); } }
   // 張った膜: まわりの平均に近づけ、下の物より下がったら持ち上げる
