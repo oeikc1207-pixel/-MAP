@@ -34,7 +34,11 @@ button:disabled{opacity:.4;cursor:default}
 button.off{opacity:.45}
 #say{position:fixed;left:0;top:0;padding:7px 15px;border-radius:19px;background:#fffdf9;box-shadow:0 2px 14px #7a654726;opacity:0;transition:opacity .25s;pointer-events:none;white-space:nowrap}
 #say.on{opacity:1}
-#fps{position:fixed;right:14px;top:16px;font-size:13px;color:#8b7c69;pointer-events:none}
+#fps{position:fixed;right:6px;top:4px;min-width:60px;font-size:13px;color:#8b7c69;background:none}
+#bench{position:fixed;inset:70px 12px auto;padding:14px 18px;border-radius:22px;background:#fffdf9;box-shadow:0 2px 14px #7a654730}
+#bench[hidden]{display:none}
+#bench pre{margin:0 0 8px;font:13px/1.55 inherit;font-family:inherit;white-space:pre-wrap}
+#bench button{background:#f3e9db}
 #wait{position:fixed;inset:0;display:grid;place-items:center}
 </style></head><body>
 <canvas id="view" aria-label="ふわの部屋"></canvas>
@@ -50,7 +54,8 @@ button.off{opacity:.45}
 <div id="foot"><button data-edit="undo">元に戻す</button><button data-edit="reset">最初の配置</button><button data-edit="done" class="main">できた</button></div>
 </section>
 <div id="say"></div>
-<div id="fps"></div>
+<button id="fps" aria-label="重さを測る"></button>
+<section id="bench" aria-label="測った結果" hidden></section>
 <div id="wait">部屋をあたためてるところ…</div>
 <script type="module">/*APP*/</script>
 </body></html>
