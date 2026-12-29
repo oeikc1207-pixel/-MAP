@@ -38,11 +38,11 @@ vec3 roomShade(vec3 alb, vec3 N, vec3 vW, int ty, float rnd, out float ao, out f
   // ---- まわりの暗さ（家具の升目から）と、壁や床のすみ
   float occ=0.; if(gAO<0.) occ=vox(vW+N*.15,.2)*.50+vox(vW+N*.36+vec3(0.,.04,0.),1.2)*.60+vox(vW+N*.8+vec3(0.,.12,0.),2.2)*.55;
   vec3 pd=vec3(vW.x+RS,vW.y,vW.z+RS), nf=1.-smoothstep(.3,.9,N); vec3 cr=1.-.34*nf*exp(-max(pd,0.)/.32)-.12*nf*exp(-max(pd,0.)/1.3);
-  float corner=cr.x*cr.y*cr.z; ao=gAO<0.?clamp(1.-occ,.08,1.)*corner:clamp(pow(gAO,uDark)*1.5,.04,1.)*mix(1.,corner,.6); float foot=1.;
+  float corner=cr.x*cr.y*cr.z; ao=gAO<0.?clamp(1.-occ,.08,1.)*corner:clamp(pow(gAO/.85,uDark),.03,1.)*mix(1.,corner,.6); float foot=1.;
   if(vW.y<.12&&N.y>.5){ vec2 l=vW.xz-uFuwa.xz; l=vec2(l.x*uFuwaRot.x-l.y*uFuwaRot.y, l.x*uFuwaRot.y+l.y*uFuwaRot.x); if(max(abs(l.x),abs(l.y))<1.5){ vec2 a=texture(uAO,l/3.+.5).rg; float f=smoothstep(1.5,.8,length(l))*uFuwa.w; foot=1.-f*(.46*pow(1.-a.r,1.4)+.40*smoothstep(0.,.75,a.g)); } }
   ao*=foot;
   float nl=wrapL(dot(N,uKeyDir),ty==3?.6:.3); sh=nl<.01?0.:shadowRoom(vW+N*.02,rnd)*mix(1.,shadowFuwa(vW+N*.02,rnd),.85);
-  vec3 c=alb*(uKeyCol*nl*mix(ty==7?.45:.06,1.,sh)*mix(1.,ao,.6)+ambient(N)*bounceAO(ao,alb));
+  vec3 c=alb*(uKeyCol*nl*mix(ty==7?.45:.04,1.,sh)*mix(1.,ao,.82)+ambient(N)*bounceAO(ao,alb));
   // ---- 窓の日ざし。家具とふわの影も落ちる
   float m=vW.y>3.2?0.:winMask(vW); if(m>.001){ float b=vox(vW+uSunDir*.3+N*.06,0.)+vox(vW+uSunDir*.65,.7)+vox(vW+uSunDir*1.15,1.2)*.9+vox(vW+uSunDir*1.8,1.6)*.7; vec3 e=(vW-uFuwa.xyz-vec3(0.,1.,0.))/vec3(.52,.98,.5), s=uSunDir/vec3(.52,.98,.5); float tt=max(0.,-dot(e,s)/dot(s,s)); float bf=smoothstep(.85,1.12,length(e+s*tt)); c+=alb*uSunCol*m*wrapL(dot(N,uSunDir),.1)*clamp(1.-b,0.,1.)*mix(1.,bf,uFuwa.w); }
   c+=alb*points(vW,N,.2)*mix(.12,1.,ao);
