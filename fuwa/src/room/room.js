@@ -219,7 +219,7 @@ addEventListener('resize', resize); resize(); setHour(test ? 'day' : hourNow());
 const ready = () => { const w = document.getElementById('wait'); if (w) w.remove(); }; if (test) ready();
 let want = hour, wake = 0; const touch = () => { wake = performance.now(); }, focus = center.clone(), delta = V3();
 // 「ふわ」の時だけ、カメラがふわを追いかけて、見やすい角度へゆっくり回る
-const ANGLE = { pc: [-0.16, 0.52], cocoa: [0.62, 0.22], read: [0.42, 0.26], water: [-0.22, 0.20], dance: [0.55, 0.24], sleep: [0.62, 0.50], sofa: [0.72, 0.24] }; // 行動ごとの、見やすい角度 [向き, 見下ろす角度]
+const ANGLE = { pc: [-0.16, 0.52], cocoa: [0.62, 0.22], read: [-0.25, 0.26], water: [-0.22, 0.20], dance: [0.55, 0.24], sleep: [0.62, 0.50], sofa: [0.72, 0.24] }; // 行動ごとの、見やすい角度 [向き, 見下ろす角度]
 function stepCamera(dt) { delta.copy(center); delta.y = Math.max(SIZE, center.y); delta.sub(focus).multiplyScalar(1 - Math.exp(-dt * 2.2)); focus.add(delta); if (!follow || flyFrom) return; controls.shift(delta); const y = ANGLE[actor.doing]; if (y === undefined) return; const g = controls.goal, k = 1 - Math.exp(-dt * 0.9); g.yaw += Math.max(-0.5 * dt, Math.min(0.5 * dt, (y[0] - g.yaw) * k)); g.pitch += (y[1] - g.pitch) * k * 0.6; }
 // タップ: ふわなら返事、家具や小物なら、そこへ行く
 const TAP = { ...Object.fromEntries(Object.values(CATALOG).map(d => [d.id, d.tap ?? 'use'])), bunny: 'sleep', mug: 'cocoa', book: 'read' }, PLANT = V3(1.6 * DS, 1.2, 0.56 * DS); // 机のはしの植物をタップしたら、水やり
