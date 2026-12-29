@@ -123,14 +123,23 @@ uniform float uPuff;
 #ifndef SHADOW
 centroid out vec3 vP,vN,vB,vW; centroid out float vAo,vLen;
 #endif
-void main(){ mat4 M=skinM(bi,bw); 
+#ifdef ROOM
+uniform vec3 uOpen; // 左右の腕の開き、足の裏の見え方
+#endif
+void main(){ mat4 M=skinM(bi,bw); vec3 po=position, no=normal;
+#ifdef ROOM
+  { float sk=smoothstep(.09,.0,po.y)*uOpen.z; if(sk>0.){ vec2 e=vec2((abs(po.x)-.235)/.165*sign(po.x),po.z/.225); float r=min(1.3,length(e)); po.y+=sk*(.020*r*r*r-.030*max(0.,1.-r*r)); no=normalize(no+sk*vec3(e.x,0.,e.y)*r*r*1.3); } } // 足が床から離れている時は、足の裏を丸くふくらませる
+#endif
 #ifdef SHADOW
-  vec4 w=M*vec4(position+normal*uPuff,1.);
+  vec4 w=M*vec4(po+no*uPuff,1.);
 #else
-  vec4 w=M*vec4(position,1.);
+  vec4 w=M*vec4(po,1.);
 #endif
 #ifndef SHADOW
-  vP=position; vW=w.xyz; vN=mat3(M)*normal; vB=mat3(M)*bent; vAo=ao; vLen=len;
+  vP=position; vW=w.xyz; vN=mat3(M)*no; vB=mat3(M)*bent; vAo=ao; vLen=len;
+#ifdef ROOM
+  float k=smoothstep(.26,.42,abs(position.x))*smoothstep(1.24,1.13,position.y)*smoothstep(.10,.28,position.y)*(position.x>0.?uOpen.x:uOpen.y), f=smoothstep(.10,.02,position.y)*uOpen.z; vAo=mix(vAo,max(vAo,.88),max(k,f)); vB=mix(vB,vN,max(k,f)*.8);
+#endif
 #endif
   gl_Position=projectionMatrix*viewMatrix*w; }`;
 // ウールのコート。毛は生やさず、繊維の模様と、ふちの毛羽立ちで見せる
@@ -268,6 +277,9 @@ void main(){
 export const mouthFrag = /* glsl */`${COMMON}
 centroid in vec3 vN,vW,vL; out vec4 o;
 void main(){ vec3 N=normalize(vN), a=vec3(.052,.030,.021); o=enc(a*(uKeyCol*wrapL(dot(N,uKeyDir),.3)+ambient(N))); }`;
+export const mouthInFrag = /* glsl */`${COMMON}
+centroid in vec3 vN,vW,vL; out vec4 o;
+void main(){ vec3 N=normalize(vN), a=mix(vec3(.20,.045,.035),vec3(.80,.30,.26),smoothstep(-.05,-.55,vL.y+.12*vL.x*vL.x)); o=enc(a*(uKeyCol*.7+ambient(N))); }`;
 // ===== 床。背景と同じ色に、影だけ落とす
 export const groundVert = /* glsl */`${COMMON}
 in vec3 position; centroid out vec3 vW; void main(){ vW=vec3(position.x,0.,position.y); gl_Position=projectionMatrix*viewMatrix*vec4(vW,1.); }`;

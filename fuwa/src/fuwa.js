@@ -13,7 +13,7 @@ function taper(geo, c, n, m) { const p = geo.attributes.position, q = new THREE.
 export function createFuwa(bytes, meta, U, lite = false, extra = {}, lod = null) {
   const g = unpack(bytes, meta), rig = makeRig(), group = new THREE.Group(), shadow = new THREE.Group();
   group.add(rig.root);
-  Object.assign(U, { uBones: { value: rig.mats } });
+  Object.assign(U, { uBones: { value: rig.mats }, uOpen: { value: new THREE.Vector3() } });
   const [tex, felt] = [furTexture(), feltTexture()].map(d => { const tex = new THREE.DataTexture(d, 512, 512); tex.wrapS = tex.wrapT = THREE.RepeatWrapping; tex.minFilter = THREE.LinearMipmapLinearFilter; tex.magFilter = THREE.LinearFilter; tex.generateMipmaps = true; tex.anisotropy = 4; tex.needsUpdate = true; return tex; });
   const V3 = a => ({ value: new THREE.Vector3(...a) }), F = v => ({ value: v });
   const mat = (vs, fs, u = {}, o = {}) => new THREE.RawShaderMaterial({ glslVersion: THREE.GLSL3, vertexShader: vs, fragmentShader: fs, uniforms: { ...U, uTex: { value: tex }, ...u }, ...o, defines: { TAPS: lite ? 4 : 7, ...(lite && { LITE: 1 }), ...extra, ...o.defines } });
@@ -52,6 +52,15 @@ export function createFuwa(bytes, meta, U, lite = false, extra = {}, lod = null)
   for (const e of meta.eyes) { const m = put(group, rigid(new THREE.SphereGeometry(1, lite ? 28 : 48, lite ? 18 : 32), ...head), mat(S.propVert, S.eyeFrag, { uCamR: camR, uCamU: camU })); const n = new THREE.Vector3(...e.n); m.position.set(e.x, e.y, e.z).addScaledVector(n, 0.002); m.quaternion.setFromUnitVectors(Zp, n); m.scale.set(EYE.r / Math.max(0.7, n.z), EYE.r * 1.05, EYE.r * 0.52); }
   { const c = new THREE.CatmullRomCurve3(meta.mouth.map(p => new THREE.Vector3(...p))), mm = mat(S.propVert, S.mouthFrag); put(group, rigid(taper(new THREE.TubeGeometry(c, 48, MOUTH.r, 10), c, 48, 10), ...head), mm); for (const e of [0, 1]) { const s = put(group, rigid(new THREE.SphereGeometry(MOUTH.r * 0.74, 14, 10), ...head), mm); s.position.copy(c.getPoint(e)); } }
 
+  // 表情（部屋の中だけ）。目: 開き具合・にっこり・寝目、口: 開いた大きさ
+  const eyes = group.children.slice(-(meta.eyes.length + 3), -3), mouth = group.children.slice(-3), ex = { arcs: [], open: null };
+  if (extra.ROOM) { const mm = mouth[0].material, arc = (h, y0) => new THREE.TubeGeometry(new THREE.CatmullRomCurve3(Array.from({ length: 9 }, (_, i) => { const t = i / 4 - 1; return new THREE.Vector3(t * 0.046, h * (1 - t * t) + y0, -0.006 * t * t); })), 20, 0.0072, 8);
+    for (const e of meta.eyes) for (const [h, y0] of [[0.028, -0.012], [-0.022, 0.004]]) { const m = put(group, rigid(arc(h, y0), ...head), mm), n = new THREE.Vector3(...e.n); m.position.set(e.x, e.y, e.z).addScaledVector(n, 0.006); m.quaternion.setFromUnitVectors(Zp, n); m.visible = false; ex.arcs.push(m); }
+    ex.open = put(group, rigid(new THREE.SphereGeometry(1, 24, 16), ...head), mat(S.propVert, S.mouthInFrag)); ex.open.position.set(0, MOUTH.y - 0.012, meta.mouth[12][2] - 0.002); ex.open.visible = false; }
+  const eye0 = eyes.map(m => m.scale.clone());
+  // open: 目の開き 0〜1, happy/sleep: 0〜1, w/h: 口の大きさ
+  const face = (open, happy, sleep, w, h) => { eyes.forEach((m, i) => { m.visible = open > 0.06; m.scale.set(eye0[i].x * (1 + 0.12 * (1 - open)), eye0[i].y * Math.max(0.08, open), eye0[i].z); }); ex.arcs.forEach((m, i) => { const k = i % 2 ? sleep : happy; m.visible = k > 0.3; m.scale.set(0.7 + 0.3 * k, k, 1); }); const o = h > 0.004; if (ex.open) { ex.open.visible = o; ex.open.scale.set(Math.max(0.006, w), Math.max(0.004, h), 0.012); } mouth.forEach(m => { m.visible = !o; }); };
+
   // ---- 毛
   const st = buildStrands(g, lite ? 60000 : Infinity), dt = new THREE.DataTexture(st.tex, TEX_W, st.rows, THREE.RGBAFormat, THREE.FloatType); dt.needsUpdate = true;
   const ids = new Float32Array(st.n), idA = new THREE.InstancedBufferAttribute(ids, 1).setUsage(THREE.DynamicDrawUsage), sids = Float32Array.from({ length: st.n }, (_, i) => i);
@@ -66,7 +75,7 @@ export function createFuwa(bytes, meta, U, lite = false, extra = {}, lod = null)
   const C = new THREE.Vector3(), M = new THREE.Matrix4(), cl = new Float32Array(rig.bones.length * 3);
   const stats = { total: st.n, chosen: 0, drawn: 0 };
   return {
-    group, shadow, rig, stats, fu, skins, fur, furS, far,
+    face, group, shadow, rig, stats, fu, skins, fur, furS, far,
     // chosen = 距離で決めた本数。裏側に隠れて見えない毛は、ここで1本ずつ外す
     cull(camera, chosen) {
       chosen = Math.min(st.n, Math.round(chosen));

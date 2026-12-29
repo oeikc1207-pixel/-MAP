@@ -1,6 +1,6 @@
 <!DOCTYPE html>
 <html lang="ja"><head><meta charset="utf-8"><title>ふわの部屋</title>
-<meta name="claude:search" content="ふわという、もこもこのキャラクターが暮らす小さな部屋の3D画面。窓の外は雪景色で、ベッドやソファ、まきストーブがある。指で回したり拡大したりでき、昼・夕方・夜で光が変わる。">
+<meta name="claude:search" content="ふわという、もこもこのキャラクターが暮らす小さな部屋の3D画面。窓の外は雪景色で、机やソファ、ベッドがある。ふわは、パソコンをしたり、ココアを飲んだり、本を読んだり、踊ったり、うさぎと寝たりする。">
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <style>
 :root{color-scheme:light}
@@ -10,11 +10,19 @@ html,body{margin:0;height:100%;background:#e9e2d6;color:#5a4a38;font:15px/1.5 "H
 nav{position:fixed;left:50%;bottom:16px;transform:translateX(-50%);display:flex;gap:4px;padding:4px;border-radius:26px;background:#fffdf9;box-shadow:0 2px 14px #7a654718;white-space:nowrap}
 button{min-width:52px;height:44px;padding:0 12px;border:0;border-radius:22px;background:none;color:inherit;font:inherit;cursor:pointer}
 button:focus-visible{outline:2px solid #b08a5a;outline-offset:1px}
+#acts{bottom:72px;max-width:calc(100vw - 20px);overflow-x:auto;scrollbar-width:none;justify-content:flex-start}
+#acts::-webkit-scrollbar{display:none}
+#acts button{flex:none}
+#now{position:fixed;left:14px;top:12px;max-width:70vw;padding:7px 15px;border-radius:19px;background:#fffdf9;box-shadow:0 2px 14px #7a654718}
+#say{position:fixed;left:0;top:0;padding:7px 15px;border-radius:19px;background:#fffdf9;box-shadow:0 2px 14px #7a654726;opacity:0;transition:opacity .25s;pointer-events:none;white-space:nowrap}
+#say.on{opacity:1}
 #fps{position:fixed;right:12px;top:10px;font-size:13px;color:#8b7c69;pointer-events:none}
 #wait{position:fixed;inset:0;display:grid;place-items:center}
 </style></head><body>
 <canvas id="view" aria-label="ふわの部屋"></canvas>
 <nav><button data-view="whole">全体</button><button data-view="near">ふわ</button><button data-hour="day">昼</button><button data-hour="dusk">夕方</button><button data-hour="night">夜</button></nav>
+<nav id="acts" aria-label="ふわにしてもらうこと"><button data-do="auto">おまかせ</button><button data-do="pc">パソコン</button><button data-do="cocoa">ココア</button><button data-do="read">本を読む</button><button data-do="water">水やり</button><button data-do="dance">おどる</button><button data-do="sleep">ねる</button><button data-do="sofa">ソファ</button></nav>
+<div id="now" role="status"></div><div id="say"></div>
 <div id="fps"></div>
 <div id="wait">部屋をあたためてるところ…</div>
 <script type="module">/*APP*/</script>

@@ -52,8 +52,16 @@ vec3 roomShade(vec3 alb, vec3 N, vec3 vW, int ty, float rnd, out float ao, out f
   return c;
 }
 `;
+// 布団の動き。uBed = (めくれ具合, 体のふくらみ, 息)
+const BEDFN = /* glsl */`uniform vec3 uBed;
+vec3 bedQ(vec3 p){ float z0=.80; if(p.z<z0){ float d=z0-p.z; p.y+=uBed.x*.15*sin(min(1.,d/1.2)*3.1416)*smoothstep(.45,.75,p.y); p.z=mix(p.z,z0-d*.20,uBed.x); }
+  float A=.60*pow(max(0.,1.-smoothstep(.75,1.7,p.z)),.8)*smoothstep(.05,.36,p.z); p.y+=uBed.y*(1.+.025*uBed.z)*A*pow(max(0.,1.-pow(min(1.,abs(p.x)/1.03),2.6)),.9)*smoothstep(.46,.78,p.y); return p; }
+void bedDeform(inout vec3 p, inout vec3 n){ if(uBed.x+uBed.y<.001) return; vec3 t=normalize(abs(n.y)<.9?cross(n,vec3(0.,1.,0.)):cross(n,vec3(1.,0.,0.))), b=cross(n,t), q=bedQ(p); vec3 m=cross(bedQ(p+t*.03)-q,bedQ(p+b*.03)-q); p=q; n=normalize(m+n*1e-5); }`;
 export const roomVert = /* glsl */`${COMMON}
 in vec3 position, normal; in vec4 aMat; uniform mat4 modelMatrix;
+#ifdef BED
+${BEDFN}
+#endif
 #ifdef TUFT
 in vec4 iA; in vec3 iB, iN; flat out vec3 vC; centroid out vec3 vU; uniform sampler2D uLight; uniform vec2 uSz;
 #endif
@@ -61,16 +69,23 @@ in vec4 iA; in vec3 iB, iN; flat out vec3 vC; centroid out vec3 vU; uniform samp
 centroid out vec3 vO,vNo,vW,vN; flat out vec3 vM; centroid out float vT;
 #endif
 void main(){ vec3 po=position, no=normal; float tn=aMat.w;
+#if defined(BED) && !defined(TUFT)
+  if(aMat.y>8.5&&aMat.y<10.5) bedDeform(po,no);
+#endif
 #ifdef TUFT
   // 毛の房: 面の向きに立って、先は少しかたむく。根元は暗い
-  vec3 z=normalize(iN), x=normalize(abs(z.y)<.95?cross(vec3(0.,1.,0.),z):cross(vec3(1.,0.,0.),z)), y=cross(z,x); float c=cos(iA.w), s=sin(iA.w), h=position.y; vec3 t=x*c+y*s, b=cross(z,t), q=position*iB.y*vec3(uSz.x,1.,uSz.x); q.x+=h*h*iB.x*.9*iB.y; po=t*q.x+z*q.y+b*q.z+iA.xyz; no=.46*(t*(normal.x+iB.x*h*6.)+b*normal.z);
+  vec3 ro=iA.xyz, rn=iN;
+#ifdef BED
+  bedDeform(ro,rn);
+#endif
+  vec3 z=normalize(rn), x=normalize(abs(z.y)<.95?cross(vec3(0.,1.,0.),z):cross(vec3(1.,0.,0.),z)), y=cross(z,x); float c=cos(iA.w), s=sin(iA.w), h=position.y; vec3 t=x*c+y*s, b=cross(z,t), q=position*iB.y*vec3(uSz.x,1.,uSz.x); q.x+=h*h*iB.x*.9*iB.y; po=t*q.x+z*q.y+b*q.z+ro; no=.46*(t*(normal.x+iB.x*h*6.)+b*normal.z);
 #endif
   vec4 w=modelMatrix*vec4(po,1.);
 #ifdef TUFT
   // 光は房ごとに計算ずみ（uLight）。ここでは、房の中の明暗だけを足す
   vec4 l=texelFetch(uLight,ivec2(gl_InstanceID%256,gl_InstanceID/256),0); vC=l.rgb*l.rgb*2.5; vU=vec3(position.xz*vec2(3.2)+position.y*vec2(1.7,2.3)+iA.xz*1.9+iA.w, mix(mix(.66,.92,uSz.y),mix(1.05,1.,uSz.y),smoothstep(-.004,.036,h))*(1.+mix(.42,.12,uSz.y)*dot(mat3(modelMatrix)*no,uKeyDir)));
 #elif !defined(SHADOW)
-  vO=po; vNo=no; vW=w.xyz; vN=mat3(modelMatrix)*no; vM=aMat.xyz; vT=tn;
+  vO=position; vNo=normal; vW=w.xyz; vN=mat3(modelMatrix)*no; vM=aMat.xyz; vT=tn;
 #endif
   gl_Position=projectionMatrix*viewMatrix*w; }`;
 const roomFragSrc = /* glsl */`${COMMON}
@@ -119,7 +134,7 @@ void main(){
   o=enc(c);
 }`;
 // 光のにじみ（いつもカメラを向く四角に、中心ほど明るい円を足す）
-export const haloVert = /* glsl */`precision highp float; in vec3 position; in vec4 iP; in vec4 iC; uniform mat4 modelMatrix,viewMatrix,projectionMatrix; uniform vec3 uCam; out vec2 vU; out vec4 vC; out float vA; void main(){ vA=iC.a>=2.?.12:iP.w<.32?.15:.72; vec3 p=(modelMatrix*vec4(iP.xyz,1.)).xyz, d=normalize(uCam-p); vec4 v=viewMatrix*vec4(p+d*min(iP.w*.55,.35),1.); v.xy+=position.xy*iP.w; vU=position.xy; vC=iC; gl_Position=projectionMatrix*v; }`;
+export const haloVert = /* glsl */`precision highp float; in vec3 position; in vec4 iP; in vec4 iC; uniform mat4 modelMatrix,viewMatrix,projectionMatrix; uniform vec3 uCam; out vec2 vU; out vec4 vC; out float vA; void main(){ vA=iC.a>=2.?(iP.w<.05?.95:.12):iP.w<.32?.15:.72; vec3 p=(modelMatrix*vec4(iP.xyz,1.)).xyz, d=normalize(uCam-p); vec4 v=viewMatrix*vec4(p+d*min(iP.w*.55,.35),1.); v.xy+=position.xy*iP.w; vU=position.xy; vC=iC; gl_Position=projectionMatrix*v; }`;
 export const haloFrag = /* glsl */`precision highp float; in vec2 vU; in vec4 vC; in float vA; uniform vec2 uHalo; out vec4 o; void main(){ float d=dot(vU,vU); if(d>1.) discard; float g=pow(1.-d,2.)*(.35+.65*exp(-d*7.))*fract(vC.a)*(vC.a<1.?uHalo.x:vC.a<2.?uHalo.y:1.); o=vec4(vC.rgb*g,g*vA); }`; // 光源のそばは明るさを足し、まわりは明かりの色に近づける（白く飛ばさない）。vC.a: 整数部=種類（豆電球・ランプ・いつも）、小数部=強さ
 export const floorShadowFrag = /* glsl */`precision highp float; in vec2 vU; out vec4 o; uniform float uK; float bx(vec2 p,vec2 c,vec2 h){ vec2 d=abs(p-c)-h; return length(max(d,0.))+min(max(d.x,d.y),0.); } void main(){ float a=.34*exp(-max(0.,bx(vU,vec2(-.12),vec2(3.5)))/.28)+.20*exp(-max(0.,bx(vU,vec2(-1.1,.2),vec2(3.1,3.2)))/.85); o=vec4(vec3(.50,.36,.26),a*uK*smoothstep(7.5,4.5,max(abs(vU.x),abs(vU.y)))); }`;
 export const floorShadowVert = /* glsl */`precision highp float; in vec3 position; uniform mat4 viewMatrix,projectionMatrix; out vec2 vU; void main(){ vU=position.xz; gl_Position=projectionMatrix*viewMatrix*vec4(position,1.); }`;
@@ -138,7 +153,14 @@ vec3 flakes(vec3 c, vec2 b, vec2 par, vec3 S, float tm){ for(int l=0;l<3;l++){ f
 export const lightVert = /* glsl */`${COMMON}
 ${ROOMFN}
 in vec4 position; in vec3 iB, iN; uniform mat4 modelMatrix; uniform float uRows, uSlot; flat out vec3 vC;
-void main(){ vec3 N=normalize(mat3(modelMatrix)*iN), P=(modelMatrix*vec4(position.xyz+iN*.03,1.)).xyz, alb=uPal[int(uSlot+.5)]*iB.z; float ao, sh; vC=roomShade(alb,N,P,9,hash1(position.xz*37.),ao,sh); vC+=.05*alb*ambient(N)*ao;
+#ifdef BED
+${BEDFN}
+#endif
+void main(){ vec3 ro=position.xyz, rn=iN;
+#ifdef BED
+  bedDeform(ro,rn);
+#endif
+  vec3 N=normalize(mat3(modelMatrix)*rn), P=(modelMatrix*vec4(ro+rn*.03,1.)).xyz, alb=uPal[int(uSlot+.5)]*iB.z; float ao, sh; vC=roomShade(alb,N,P,9,hash1(position.xz*37.),ao,sh); vC+=.05*alb*ambient(N)*ao;
   gl_Position=vec4((vec2(float(gl_VertexID%256),float(gl_VertexID/256))+.5)/vec2(256.,uRows)*2.-1.,0.,1.); gl_PointSize=1.; }`;
 export const lightFrag = /* glsl */`precision highp float; flat in vec3 vC; out vec4 o; void main(){ o=vec4(sqrt(clamp(vC*.4,0.,1.)),1.); }`;
 export const tuftFrag = /* glsl */`${COMMON}

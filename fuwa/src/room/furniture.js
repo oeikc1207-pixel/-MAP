@@ -128,7 +128,6 @@ export const CATALOG = {
         b.add(ball(1, 24), 1, T.PAINT, { at: [0.52, 0.04, 0.36], scale: [0.075, 0.045, 0.115], rot: [0, -8, 0] }).add(cyl(0.012, 0.012, 0.03, 10, 0.004), 7, T.PAINT, { at: [0.52, 0.083, 0.3], rot: [0, 0, 90] });
         // ふわの顔のマグ（取っ手は右）。ココアとマシュマロ、キャンディの杖、編みコースター
         for (let k = 0; k < 3; k++) b.add(ring(0.07 + k * 0.065, 0.03, 34), 1, T.KNIT, { at: [-1.38, 0.022, 0.54], rot: [90, 0, 0], axis: 1 });
-        b.group({ at: [-1.38, 0.04, 0.54], rot: [0, -34, 0] }, () => MUG(b));
         // 左: 編み物の敷物とペン立て、きのこランプ、猫
         b.add(sheet((u, v) => { const a = u * 6.283, R = (0.05 + v * 0.23) * (1 + 0.09 * v * Math.sin(a * 9)); return [-1.5 + Math.cos(a) * R, 0.014 + 0.016 * v * Math.sin(a * 9 + 1), -0.42 + Math.sin(a) * R]; }, 60, 4), 1, T.KNIT, { axis: 1 }); b.group({ at: [-1.52, 0.018, -0.46] }, () => penCup(b, r, 1, [3, 5, 7]));
         b.group({ at: [-1.32, 0, -0.34] }, () => b.add(cyl(0.05, 0.035, 0.2, 20, 0.012), 1, T.GLAZE, { at: [0, 0.1, 0] }).add(cyl(0.085, 0.07, 0.03, 24, 0.01), 1, T.GLAZE, { at: [0, 0.015, 0] }).add(lathe([[0, 0.17], [0.13, 0.175], [0.165, 0.21], [0.14, 0.3], [0.07, 0.355], [0, 0.365]], 32), 6, T.GLOW, { tint: 0.98 }));
@@ -180,10 +179,14 @@ export const CATALOG = {
 function MUG(b) { b.add(mugShape(0.175, 0.33), 2, T.GLAZE, { tint: 0.98 }).add(ring(0.085, 0.024, 26), 2, T.GLAZE, { at: [0.215, 0.165, 0], scale: [0.92, 1.12, 1] }).add(cyl(0.156, 0.156, 0.008, 32, 0.002), 0, T.GLAZE, { at: [0, 0.285, 0], tint: 0.34 }); const r = rng(8); for (let i = 0; i < 7; i++) { const a = i * 137.5 * D, q = 0.115 * Math.sqrt((i + 0.4) / 7); b.add(box(0.044, 0.036, 0.044, 0.013), 1, T.CLOTH, { at: [Math.cos(a) * q, 0.297, Math.sin(a) * q], rot: [r() * 40, r() * 90, r() * 40], tint: 1.05 }); }
   b.group({ at: [0, 0.165, 0.171], rot: [0, 0, 0], scale: 0.245 }, () => fuwaFace(b, 1, 1, 5, 0)); for (let i = 0; i < 12; i++) { const t0 = i / 12, p = t => t < 0.62 ? [0.07 - 0.02 * t, 0.26 + t * 0.42, -0.07] : [0.058 + 0.045 * (1 - Math.cos((t - 0.62) / 0.38 * Math.PI)), 0.52 + 0.052 * Math.sin((t - 0.62) / 0.38 * Math.PI), -0.07]; b.add(tube([p(t0), p(t0 + 0.042), p(t0 + 1 / 12)], 0.014, 4, 8), i % 2 ? 1 : 5, T.GLAZE, { tint: i % 2 ? 1.05 : 0.82 }); } }
 function photo(b, g, w, h, wood, bg, white, pink, dark) { b.group(g, () => { b.add(box(w, h, 0.03, 0.012), wood, T.WOOD, { at: [0, h / 2, 0], axis: 1 }).add(box(w * 0.78, h * 0.8, 0.008, 0.003, 1), bg, T.PAINT, { at: [0, h / 2, 0.014], tint: 0.9 }); b.group({ at: [0, h * 0.49, 0.02], scale: w * 0.58 }, () => { b.add(ball(1, 20), white, T.CLOTH, { at: [0, -0.52, 0], scale: [0.42, 0.34, 0.03] }); fuwaFace(b, white, white, pink, dark); }); }); }
+const half = (b, s) => { b.add(box(0.36, 0.010, 0.48, 0.004), 3, T.PAINT, { at: [s * 0.18, -0.020, 0] }).add(box(0.335, 0.018, 0.455, 0.004), 1, T.PAINT, { at: [s * 0.17, -0.008, 0], tint: 1.04 }).add(box(0.026, 0.012, 0.48, 0.004), 3, T.PAINT, { at: [0, -0.020, 0] }); for (let i = 0; i < 7; i++) b.add(box(0.11 + ((i * 7) % 5) * 0.026, 0.0012, 0.007, 0.0004), 0, T.PAINT, { at: [s * 0.17, 0.0015, -0.16 + i * 0.05], tint: 0.62 }); };
 export const PROPS = { // 置き場所は room.js の LAYOUT で決める
   bunny: { colors: [['#c08a5a', WHITE, WHITE, WHITE, WHITE, PINK]], make(b) { bunny(b, { ribbon: 5 }); } },
+  mug: { colors: [[WOODS.oak, WHITE, CREAM, BLUE, LEAF, PINK]], make(b) { b.group({ scale: DS }, () => MUG(b)); } },
   can: { colors: [['#c08a5a', '#cfdcd2', WHITE]], make(b) { b.add(lathe([[0, 0], [0.13, 0], [0.145, 0.02], [0.13, 0.2], [0.115, 0.215], [0.105, 0.2], [0.12, 0.03], [0, 0.025]], 32), 1, T.GLAZE).add(tube([[0.12, 0.06, 0], [0.2, 0.1, 0], [0.27, 0.2, 0], [0.31, 0.26, 0]], 0.02, 22, 10), 1, T.GLAZE).add(cyl(0.022, 0.045, 0.045, 18, 0.008), 1, T.GLAZE, { at: [0.325, 0.28, 0], rot: [0, 0, -48] }).add(tube([[-0.11, 0.19, 0], [-0.21, 0.2, 0], [-0.22, 0.1, 0], [-0.13, 0.05, 0]], 0.014, 24, 8), 1, T.GLAZE); } },
-  book: { colors: [['#c08a5a', WHITE, CREAM, '#8fa9ba']], make(b) { b.add(box(0.36, 0.05, 0.48, 0.012), 3, T.PAINT, { at: [0, 0.025, 0] }).add(box(0.35, 0.036, 0.472, 0.004, 1), 1, T.PAINT, { at: [0.01, 0.025, 0] }).add(box(0.18, 0.003, 0.05, 0.001, 1), 2, T.PAINT, { at: [0, 0.0515, -0.08] }); } },
+  // 本: 背を中心に開く。表紙つきの半分が2つと、めくれる1枚。ページの面が +y
+  bookR: { colors: [['#c08a5a', WHITE, CREAM, '#8fa9ba']], make(b) { half(b, 1); } }, bookL: { colors: [['#c08a5a', WHITE, CREAM, '#8fa9ba']], make(b) { half(b, -1); b.add(box(0.18, 0.003, 0.05, 0.001, 1), 2, T.PAINT, { at: [-0.18, -0.0265, -0.08] }); } },
+  bookP: { colors: [['#c08a5a', WHITE, CREAM, '#8fa9ba']], make(b) { b.add(sheet((u, v) => [0.004 + u * 0.325, 0.012 * Math.sin(u * 3), (v - 0.5) * 0.44], 8, 2), 1, T.PAINT, { tint: 1.03 }); } },
 };
 
 // ---- ラグ。うねった溝のある、ふかふかの面
