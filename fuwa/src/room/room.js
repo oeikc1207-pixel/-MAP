@@ -81,7 +81,7 @@ const show = (id, on) => { props[id].g.visible = props[id].sg.visible = on; };
 const spot = (x, y, z, rx, ry, rz, k) => new THREE.Matrix4().compose(V3(x, y, z), new THREE.Quaternion().setFromEuler(new THREE.Euler(rx, ry, rz, 'YXZ')), V3(k, k, k)), onItem = (id, lx, y, lz, ry, k) => { const i = items.find(o => o.id === id), c = Math.cos(i.rot), s = Math.sin(i.rot); return spot(i.x + lx * c + lz * s, y, i.z - lx * s + lz * c, 0, i.rot + ry, 0, k); };
 function place(it) { for (const m of [it.mesh, it.shadow]) { m.position.set(it.x, 0, it.z); m.rotation.y = it.rot; m.updateMatrixWorld(); } }
 let lights = [];
-const COVER = { bed: [1.0, 1.42], shelf: [0.95, 0.2], chair: [0.52, 0.52], cushion: [0.36, 0.36] }; // 下が見えない範囲 [半幅, 半奥行]
+const COVER = { bed: [1.0, 1.42], shelf: [0.95, 0.2], chair: [0.52, 0.52], cushion: [0.36, 0.36], slippers: [0.46, 0.44] }; // 下が見えない範囲 [半幅, 半奥行]
 function hideTufts() { for (const it of items) { const f = it.mesh.userData.tuft; if (!f || !CATALOG[it.id].flat) continue; const on = items.filter(o => COVER[o.id]), c = Math.cos(it.rot), s = Math.sin(it.rot), under = i => { const a = f.src.A[i * 4], b = f.src.A[i * 4 + 2], X = it.x + a * c + b * s, Z = it.z - a * s + b * c; return on.some(o => { const C = Math.cos(o.rot), Q = Math.sin(o.rot), dx = X - o.x, dz = Z - o.z; return Math.abs(dx * C - dz * Q) < COVER[o.id][0] && Math.abs(dx * Q + dz * C) < COVER[o.id][1]; }); }; let k = 0; const put = i => { for (const [n, q] of [['A', 4], ['Q', 3], ['B', 3]]) for (let e = 0; e < q; e++) f.cur[n][k * q + e] = f.src[n][i * q + e]; k++; }; for (let i = 0; i < f.all; i++) if (!under(i)) put(i); f.n = k; for (const [g, n] of [[f.G, 'iA'], [f.G, 'iN'], [f.G, 'iB'], [f.pg, 'position'], [f.pg, 'iN'], [f.pg, 'iB']]) g.attributes[n].needsUpdate = true; } }
 function refresh() { actor?.remap(); // 家具の影と、まわりの暗さを計算し直す（動かした時だけ）
   rev++; hideTufts(); W.bakeVoxels(vox, items); renderer.setRenderTarget(roomRT); renderer.clear(); renderer.render(sRoom, roomCam);
@@ -91,7 +91,7 @@ function refresh() { actor?.remap(); // 家具の影と、まわりの暗さを�
 }
 const Q = Math.PI / 2;
 export const DEFAULT = [ // もらった部屋の絵の配置
-  { id: 'desk', x: -2.64, z: -1.0, rot: Q, c: 0 }, { id: 'chair', x: -2.2, z: 1.92, rot: Q - 0.2, c: 0 }, { id: 'rug', x: 0.61, z: 0.62, rot: 0, c: 0 }, { id: 'shelf', x: 2.28, z: -3.28, rot: 0, c: 0 }, { id: 'bed', x: 2.28, z: -1.46, rot: 0, c: 0 }, { id: 'cushion', x: -2.3, z: 3.02, rot: 0.08, c: 0 }, { id: 'slippers', x: -0.32, z: 3.05, rot: 0.2, c: 0 },
+  { id: 'desk', x: -2.64, z: -1.0, rot: Q, c: 0 }, { id: 'chair', x: -2.2, z: 1.92, rot: Q - 0.2, c: 0 }, { id: 'rug', x: 0.61, z: 0.62, rot: 0, c: 0 }, { id: 'shelf', x: 2.28, z: -3.28, rot: 0, c: 0 }, { id: 'bed', x: 2.28, z: -1.46, rot: 0, c: 0 }, { id: 'cushion', x: -2.3, z: 3.02, rot: 0.08, c: 0 }, { id: 'slippers', x: -0.42, z: 3.14, rot: 0.2, c: 0 },
 ];
 DEFAULT.forEach(addItem);
 addProp('bunny', spot(-2.3, 0.29, 3.02, -0.06, 0.72, 0, 0.62), 0.62); addProp('can', spot(0, -5, 0, 0, 0, 0, 1.05), 1.05); show('can', false); addProp('pillow', spot(0, 0, 0, 0, 0, 0, 1)); addProp('face', spot(0, 0, 0, 0, 0, 0, 1)); addProp('mug', onItem('desk', -1.463, 0.932, 0.572, -0.59, 1), 1);

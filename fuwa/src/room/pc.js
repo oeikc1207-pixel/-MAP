@@ -11,7 +11,7 @@ export function text(str, h, w = 0.55) {
   const s = h / 6, W = x - 1.9; for (let i = 0; i < P.length; i += 3) { P[i] = (P[i] - W / 2) * s; P[i + 1] = (P[i + 1] - 3) * s; } const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(P, 3)); g.setAttribute('normal', new THREE.Float32BufferAttribute(P.map((_, i) => i % 3 === 2 ? 1 : 0), 3)); g.setIndex(I); return g; }
 
 // 板を好きな形に切り抜く。角はほんの少し落とす。厚みは z=0 → depth
-const cut = (pts, depth, bev = 0.0025, holes = []) => { const s = new THREE.Shape(pts.map(V2)); for (const h of holes) s.holes.push(h); return new THREE.ExtrudeGeometry(s, { depth: Math.max(0.0005, depth - bev * 2), bevelEnabled: bev > 0, bevelSize: bev, bevelThickness: bev, bevelSegments: 1, curveSegments: 14 }).translate(0, 0, bev); };
+export const cut = (pts, depth, bev = 0.0025, holes = []) => { const s = new THREE.Shape(pts.map(V2)); for (const h of holes) s.holes.push(h); return new THREE.ExtrudeGeometry(s, { depth: Math.max(0.0005, depth - bev * 2), bevelEnabled: bev > 0, bevelSize: bev, bevelThickness: bev, bevelSegments: 1, curveSegments: 14 }).translate(0, 0, bev); };
 const hole = (x, y, r) => { const p = new THREE.Path(); p.absarc(x, y, r, 0, Math.PI * 2, true); return p; };
 const slot = (x, y, w, h) => { const p = new THREE.Path(), r = w / 2; p.absarc(x, y + h / 2 - r, r, 0, Math.PI, false); p.absarc(x, y - h / 2 + r, r, Math.PI, Math.PI * 2, false); p.closePath(); return p; };
 const sq = (a, r) => { const o = []; for (const [cx, cy, s] of [[1, 1, 0], [-1, 1, 90], [-1, -1, 180], [1, -1, 270]]) for (let i = 0; i <= 3; i++) { const t = (s + i * 30) * D; o.push([cx * (a - r) + Math.cos(t) * r, cy * (a - r) + Math.sin(t) * r]); } return o; };

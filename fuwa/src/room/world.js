@@ -3,7 +3,7 @@ import * as THREE from 'three';
 import { COMMON } from '../shaders.js';
 import { LIGHT, computeSH } from '../light.js';
 import { rng } from '../data.js';
-import { Builder, T, box, cyl, lathe, ball, puff, sheet, CATALOG, bunny, pothos, vine, books, photo, leafAt, tube, MONITOR } from './furniture.js';
+import { Builder, T, box, cyl, lathe, ball, puff, sheet, CATALOG, bunny, pothos, vine, books, photo, starLamp, snowflake, leafAt, tube, MONITOR } from './furniture.js';
 
 export const RS = 3.6, WALL_H = 4.1, WIN = { z: 2.12, y: 2.28, w: 1.02, h: 0.98 };
 const VX = 64, VY = 36, VZ = 64; // まわりの暗さを入れておく、立体の升目（1升 12.5cm 相当）
@@ -135,11 +135,11 @@ void main(){
   else if(ty==10){ vec2 u=vO.xy*1.35; vec3 k=texture(uKnit,u).rgb, a1=dFdx(vW), a2=dFdy(vW), p2=cross(a2,N), p1=cross(N,a1); vec2 d1=dFdx(vO.xy), d2=dFdy(vO.xy); vec3 tx=p2*d1.x+p1*d2.x, ty2=p2*d1.y+p1*d2.y; float iv=inversesqrt(max(max(dot(tx,tx),dot(ty2,ty2)),1e-12)); N=normalize(N-((k.g-.5)*tx+(k.b-.5)*ty2)*iv*1.5); alb*=mix(vec3(.62,.54,.47),vec3(1.07,1.06,1.05),smoothstep(.08,.8,k.r)); fuzz=.2; }
 #endif
   else if(ty==9||ty==10){ // もこもこ・編み物: 凹凸の模様で、面の向きと明るさを変える
-    vec3 b=pow(an,vec3(4.)); b/=b.x+b.y+b.z; vec3 u=vO*(ty==9?(vM.z<.5?1.55:vM.z<1.5?.62:1.5):(vM.z<.5||vM.z>1.5?1.0:2.5)), hx,hy,hz; float fl=0.;
+    vec3 b=pow(an,vec3(4.)); b/=b.x+b.y+b.z; vec3 u=vO*(ty==9?(vM.z<.5?1.55:vM.z<1.5?.62:1.5):(vM.z>2.5?1.85:vM.z<.5||vM.z>1.5?1.0:2.5)), hx,hy,hz; float fl=0.;
     if(ty==9){ vec4 X=texture(uBoucle,u.zy), Y=texture(uBoucle,u.xz), Z=texture(uBoucle,u.xy); hx=X.rgb; hy=Y.rgb; hz=Z.rgb; fl=X.a*b.x+Y.a*b.y+Z.a*b.z; } else { hx=texture(uKnit,u.zy).rgb; hy=vM.z>1.5?texture(uKnit,u.zx).rbg:texture(uKnit,u.xz).rgb; hz=texture(uKnit,u.xy).rgb; }
     float h=hx.r*b.x+hy.r*b.y+hz.r*b.z; vec3 g=vec3(0.,hx.b-.5,hx.g-.5)*b.x+vec3(hy.g-.5,0.,hy.b-.5)*b.y+vec3(hz.g-.5,hz.b-.5,0.)*b.z;
     bool plain=ty==9&&vM.z<.5; vec3 No2=normalize(No-g*(plain?.55:ty==9?1.5:1.6)); N=normalize(N+(No2-No)); alb*=plain?mix(vec3(.945,.915,.875),vec3(1.075,1.07,1.06),smoothstep(.04,.62,fl))*mix(.92,1.03,h):(ty==9?mix(vec3(.76,.66,.56),vec3(1.07,1.06,1.05),smoothstep(.12,.80,h)):mix(vM.z<.5||vM.z>1.5?vec3(.60,.52,.45):vec3(.80,.74,.69),vec3(1.08,1.07,1.06),smoothstep(.08,.8,h))); fuzz=.2; }
-  else if(ty==3){ fuzz=.1; gloss=.05; } else if(ty==4) gloss=.5; else if(ty==0){ gloss=.12;
+  else if(ty==3){ fuzz=.1; gloss=.20; } else if(ty==4) gloss=.5; else if(ty==0){ gloss=.12;
     if(vM.z>1.5){ // 網目: 穴の奥を、見る角度に合わせてずらすと、本当にあいているように見える
       vec3 vt=transpose(mat3(uDesk))*V; vec2 m=(an.y>.5?q.xz:an.x>.5?q.zy:q.xy)/.0145, vv=an.y>.5?vt.xz:an.x>.5?vt.zy:vt.xy; float vz=max(.35,an.y>.5?abs(vt.y):an.x>.5?abs(vt.x):abs(vt.z)); m.x+=.5*mod(floor(m.y),2.); vec2 f=fract(m)-.5; float pw=uPix*length(uCam-vW)/.0145/vz, h0=1.-smoothstep(.33-pw*.5,.38+pw*.5,length(f)), h1=1.-smoothstep(.26,.36,length(f-vv/vz*.24)), far=smoothstep(.20,.46,pw);
       meshHole=mix(h0*mix(.55,1.,h1),.38,far); alb*=1.-(vM.z>2.5?.30:.80)*meshHole; } }   // 網目のパネル
@@ -243,7 +243,7 @@ export function shell() {
   b.add(new THREE.CylinderGeometry(0.026, 0.026, 2 * WIN.w + 0.72, 14), 8, T.WOOD, { at: [X + 0.13, y1 + 0.2, WIN.z - 0.18], rot: [90, 0, 0], axis: 2, tint: 1.0 }); for (const z of [z1 + 0.2, z0 - 0.56]) b.add(ball(0.055, 16), 8, T.WOOD, { at: [X + 0.13, y1 + 0.2, z], tint: 1.0 });
   const cz = z0 - 0.2, cy = y1 + 0.24; b.add(sheet((u, v) => { const tie = Math.exp(-((v - 0.63) ** 2) / 0.010), w = (0.62 - 0.12 * v) * (1 - 0.62 * tie) + 0.1 * Math.max(0, v - 0.7), lean = -0.17 * Math.sin(Math.min(1, v / 0.63) * Math.PI / 2) - 0.02; const a = (u - 0.5); return [X + 0.15 + (0.05 + 0.03 * v) * Math.sin(a * 40 + 0.7 * Math.sin(v * 5)) * (1 - 0.35 * tie) + 0.05 * tie, cy - v * 2.98, cz + a * w + lean + 0.13 * (1 - v) ]; }, 84, 16), 4, T.CLOTH, { tint: 1.08 });
   const ty = cy - 0.63 * 2.98, tz = cz - 0.17 - 0.02 + 0.05; b.add(new THREE.TorusGeometry(0.15, 0.03, 10, 28), 1, T.KNIT, { at: [X + 0.18, ty, tz], rot: [90, 0, 0], scale: [0.9, 1.0, 1.2], axis: 1 });
-  b.group({ at: [X + 0.33, ty - 0.27, tz], rot: [0, 90, 0] }, () => { b.add(tube([[0, 0.27, -0.02], [0, 0.15, 0]], 0.007, 4, 5), 1, T.CLOTH); for (let i = 0; i < 6; i++) b.group({ rot: [0, 0, i * 60] }, () => { b.add(box(0.035, 0.17, 0.035, 0.015, 2), 1, T.BOUCLE, { axis: 2, at: [0, 0.075, 0] }); for (const s of [-1, 1]) b.add(box(0.026, 0.07, 0.028, 0.01, 1), 1, T.BOUCLE, { axis: 2, at: [s * 0.026, 0.115, 0], rot: [0, 0, s * -48] }); }); });
+  b.group({ at: [X + 0.33, ty - 0.27, tz], rot: [0, 90, 0] }, () => { b.add(tube([[0, 0.27, -0.02], [0, 0.20, 0]], 0.007, 4, 5), 1, T.CLOTH); snowflake(b, 1); });
   // 窓台: ひだのランプ、小さい鉢
   const sy = y0 - 0.025, r = rng(12);
   b.group({ at: [X + 0.2, sy, z1 - 0.14] }, () => { b.add(cyl(0.1, 0.085, 0.05, 28, 0.015), 1, T.GLAZE, { at: [0, 0.025, 0] }).add(lathe([[0.03, 0.04], [0.06, 0.08], [0.062, 0.13], [0.028, 0.19], [0.022, 0.3]], 24), 1, T.GLAZE); const g = lathe([[0.215, 0.27], [0.13, 0.62], [0.12, 0.625], [0.2, 0.27]], 72, false), P = g.attributes.position; for (let i = 0; i < P.count; i++) { const a = Math.atan2(P.getZ(i), P.getX(i)), k = 1 + 0.035 * Math.sin(a * 24); P.setX(i, P.getX(i) * k); P.setZ(i, P.getZ(i) * k); } g.computeVertexNormals(); b.add(g, 6, T.GLOW).add(ball(0.05, 14), 6, T.GLOW, { at: [0, 0.4, 0], tint: 1.4 }); });
@@ -255,8 +255,8 @@ export function shell() {
     const m = new THREE.Shape(); m.absarc(0, 0, 0.05, 0.9, 5.2, false); m.absarc(0.026, 0.012, 0.042, 5.0, 1.15, true); b.add(new THREE.ShapeGeometry(m, 20), 6, T.PAINT, { at: [0.2, 0.31, 0.0405] }); for (let i = 0; i < 16; i++) b.add(new THREE.CircleGeometry(0.005 + r() * 0.004, 8), 1, T.PAINT, { at: [-0.31 + r() * 0.62, 0.17 + r() * 0.27, 0.0405] }); });
   // 壁の棚: 本、うさぎ、ふわの写真、星のランプ、つるの植物
   b.group({ at: [X + 0.24, 2.98, -1.98], rot: [0, 90, 0] }, () => { b.add(box(2.7, 0.085, 0.46, 0.03, 4), 5, T.WOOD, { axis: 0 }); for (const x of [-1.05, 1.05]) b.add(box(0.06, 0.13, 0.3, 0.02), 5, T.WOOD, { at: [x, -0.09, -0.06], axis: 1, tint: 0.95 });
-    b.group({ at: [0, 0.043, 0] }, () => { books(b, r, -0.98, -0.28, { h: 0.56, d: 0.32, slots: [1, 4, 1, 3, 3], lean: false }); b.group({ at: [0.02, 0, 0.02], rot: [0, -34, 0], scale: 0.64 }, () => bunny(b, { skin: 1, pink: 9, dark: 5 })); photo(b, { at: [0.4, 0, 0.0], rot: [-9, -14, 0] }, 0.32, 0.4, 5, 3, 1, 9, 5);
-      b.group({ at: [0.76, 0, 0] }, () => { b.add(box(0.24, 0.08, 0.2, 0.03), 5, T.WOOD, { at: [0, 0.04, 0], tint: 1.08 }).add(cyl(0.013, 0.013, 0.2, 10, 0.003), 5, T.WOOD, { at: [0, 0.17, 0], axis: 1 }); const st = new THREE.Shape(); for (let i = 0; i < 10; i++) { const a = i * Math.PI / 5 + Math.PI / 2, R = i % 2 ? 0.095 : 0.215; st[i ? 'lineTo' : 'moveTo'](Math.cos(a) * R, Math.sin(a) * R); } b.add(new THREE.ExtrudeGeometry(st, { depth: 0.012, bevelEnabled: true, bevelSize: 0.035, bevelThickness: 0.05, bevelSegments: 1 }), 6, T.GLOW, { at: [0, 0.45, -0.006], tint: 0.92, axis: 1 }); for (let i = 0; i < 5; i++) { const a = i * Math.PI * 0.4 + Math.PI / 2; b.add(tube([[0, 0.45, 0.062], [Math.cos(a) * 0.23, 0.45 + Math.sin(a) * 0.23, 0.01]], 0.006, 2, 5), 5, T.WOOD, { tint: 1.1 }); } });
+    b.group({ at: [0, 0.043, 0] }, () => { books(b, r, -0.98, -0.28, { h: 0.56, d: 0.32, slots: [1, 4, 8, 3, 4, 3], lean: false, ink: 5 }); b.group({ at: [0.02, 0, 0.02], rot: [0, -34, 0], scale: 0.64 }, () => bunny(b, { skin: 1, pink: 9, dark: 5 })); photo(b, { at: [0.4, 0, 0.0], rot: [-9, -14, 0] }, 0.32, 0.4, 5, 3, 1, 9, 5, 'bunny');
+      b.group({ at: [0.76, 0, 0] }, () => starLamp(b, 5, 6, 1));
       b.group({ at: [1.12, 0, 0] }, () => { pothos(b, r, { pot: 1, R: 0.18, leaf: 7, n: 40, s: 0.145 }); vine(b, [[0.05, 0.24, 0.12], [0.1, 0.16, 0.27], [0.12, -0.1, 0.3], [0.09, -0.42, 0.3], [0.14, -0.78, 0.28]], 13, 0.13, 7, r); vine(b, [[-0.06, 0.24, 0.13], [-0.1, 0.14, 0.28], [-0.08, -0.12, 0.31], [-0.12, -0.44, 0.29]], 8, 0.12, 7, r); });
       b.group({ at: [-1.2, 0, 0.02] }, () => { pothos(b, r, { pot: 1, R: 0.14, leaf: 7, n: 28, s: 0.125 }); vine(b, [[0, 0.18, 0.1], [-0.02, 0.1, 0.24], [0.02, -0.14, 0.27], [-0.03, -0.46, 0.27], [0.05, -0.82, 0.25], [0.18, -1.0, 0.24]], 14, 0.125, 7, r); vine(b, [[0.08, 0.18, 0.09], [0.14, 0.08, 0.24], [0.16, -0.16, 0.26], [0.2, -0.42, 0.25]], 7, 0.115, 7, r); }); }); });
   return { floor: floor.build(), left: b.build(), back: back.build() };
