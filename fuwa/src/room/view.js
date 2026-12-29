@@ -1,8 +1,9 @@
 // 視点の操作。1本指: 向きを変えずに、目を平行に動かす。2本指: 触った所を軸に回す（ずらす・ひねる）、つまんで拡大。壁の裏側には回り込まない。
 import * as THREE from 'three';
+import { RS } from './world.js';
 const clamp = (v, a, b) => Math.max(a, Math.min(b, v)), V = () => new THREE.Vector3(), Q = Math.PI / 4;
-const FRONT = 3.2;            // カメラが入ってよい、いちばん奥の位置（壁は 3.6）
-const YAW = [-0.35, Math.PI / 2 + 0.35], PITCH = [0.07, 1.40], ROOM = { x: 3.3, lo: 0.3, hi: 3.4 }; // 向きの範囲、見ている点の範囲
+const FRONT = RS - 0.4;       // カメラが入ってよい、いちばん奥の位置（壁は RS）
+const YAW = [-0.35, Math.PI / 2 + 0.35], PITCH = [0.07, 1.40], ROOM = { x: RS - 0.3, lo: 0.3, hi: 3.4 }; // 向きの範囲、見ている点の範囲
 
 // pick(x, y): 画面のその場所にある物の、部屋の中の位置。onTap: 軽くたたいた時。onFree: 自分で動かし始めた時
 // grab: 1本指で触った時に true を返すと、その指は視点ではなく家具を動かす（drag / drop が呼ばれる）

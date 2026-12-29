@@ -1,5 +1,6 @@
 // もようがえ: 家具をつかんで動かす・回す・色を変える・しまう・出す。置いたら自動で保存する
 import * as THREE from 'three';
+import { RS } from './world.js';
 const { cos, sin, PI, hypot, exp } = Math, $ = id => document.getElementById(id);
 export function makeEditor(o) {
   const { items, stash, CATALOG, layout } = o, name = i => CATALOG[i.id].name, tip = $('tip'), tools = $('tools'), tray = $('tray'), btn = k => document.querySelector(`[data-edit=${k}]`), plane = new THREE.Plane(new THREE.Vector3(0, 1, 0)), q = new THREE.Vector3();
@@ -19,7 +20,9 @@ export function makeEditor(o) {
   function done() { o.commit(); clearWay(); unsaved = !layout.save(items, stash); if (unsaved && !note) idle(); panel(); if (sel) o.actor.watchAt = [sel.x, sel.z]; }
   // ふわのいる所に家具が来たら、ふわがよける
   function clearWay() { const A = o.actor.A, m = o.actor.map; if (m.gap(A.x, A.z) < 0.49) { const [x, z] = m.free(A.x, A.z); o.actor.place(x, z, A.yaw); } }
-  function bring(k) { const i = stash[k], t = { id: i.id, c: i.c, x: 0.4, z: 0.6, rot: 0, uid: -1 }, p = CATALOG[i.id].flat ? { x: 0.6, z: 0.6, rot: 0 } : layout.free(t, items); if (!p) { say(`${name(i)}を置ける場所がないよ。何かしまうか、よせてみて`, 4); return; } remember(); stash.splice(k, 1); const it = i.mesh ? Object.assign(i, p) : null; if (it) o.putBack(it); const n = it ?? o.addItem({ id: i.id, c: i.c, ...p }); done(); select(n); say(`${name(n)}を出したよ`, 2.5); }
+  // 出す場所: まん中に近くて、できる行動が減らず、出した家具も使える所。どこに置いても減るなら、いちばん減らない所
+  function room(t) { const { actor } = o, L = [], R = RS - 0.4, had = actor.usual().length + (CATALOG[t.id].use ? 0.5 : 0); for (let x = -R; x <= R + 0.01; x += 0.4) for (let z = -R; z <= R + 0.01; z += 0.4) { const q = layout.fit({ ...t, x, z }); if (layout.ok(q, items)) L.push(q); } L.sort((a, b) => Math.hypot(a.x - t.x, a.z - t.z) - Math.hypot(b.x - t.x, b.z - t.z)); let best = null, most = -1; const n = Math.max(1, Math.floor(L.length / 24)); for (let i = 0; i < L.length && most < had; i += i < 8 ? 1 : n) { items.push(L[i]); actor.remap(); const c = actor.usual().length + (actor.usable().includes(L[i]) ? 0.5 : 0); items.pop(); if (c > most) { most = c; best = { x: L[i].x, z: L[i].z, rot: L[i].rot }; } } actor.remap(); return best ?? layout.free(t, items); }
+  function bring(k) { const i = stash[k], t = { id: i.id, c: i.c, x: 0.4, z: 0.6, rot: 0, uid: -1 }, p = CATALOG[i.id].flat ? { x: 0.6, z: 0.6, rot: 0 } : room(t); if (!p) { say(`${name(i)}を置ける場所がないよ。何かしまうか、よせてみて`, 4); return; } remember(); stash.splice(k, 1); const it = i.mesh ? Object.assign(i, p) : null; if (it) o.putBack(it); const n = it ?? o.addItem({ id: i.id, c: i.c, ...p }); done(); select(n); say(`${name(n)}を出したよ`, 2.5); }
   // 前の状態に戻す。同じ家具は、作り直さずに動かす
   function restore(s) { select(null); const pool = [...items, ...stash.filter(i => i.mesh)]; for (const i of [...items]) o.takeOut(i); stash.length = 0; const take = id => { const k = pool.findIndex(i => i.id === id); return k < 0 ? null : pool.splice(k, 1)[0]; }; for (const w of s.items) { const it = take(w.id); if (it) { Object.assign(it, { x: w.x, z: w.z, rot: w.rot }); o.putBack(it); if (it.c !== w.c) o.recolor(it, w.c); } else o.addItem(w); } for (const w of s.stash) { const it = take(w.id); if (it) { if (it.c !== w.c) o.recolor(it, w.c); stash.push(it); } else stash.push({ id: w.id, c: w.c }); } done(); }
   const act = {

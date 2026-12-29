@@ -6,7 +6,7 @@ import { SIZE } from './pose.js';
 import { rng } from '../data.js';
 import { span, mesh, Builder, T, box, cyl, lathe, ball, puff, sheet, CATALOG, bunny, pothos, vine, books, photo, starLamp, snowflake, leafAt, tube, MONITOR } from './furniture.js';
 
-export const RS = 3.6, WALL_H = 4.1, WIN = { z: 2.12, y: 2.28, w: 1.02, h: 0.98 };
+export const RS = 3.0, WALL_H = 4.1, WIN = { z: 1.6, y: 2.28, w: 1.02, h: 0.98 }, PIC_X = -0.5, BOARD_Z = -1.5, STAR_Z = BOARD_Z - 0.76; // RS: 部屋の広さの半分。床は 2RS 四方。BOARD_Z: 左の壁の棚のまん中, STAR_Z: その上の星のランプ
 const VX = 64, VY = 36, VZ = 64; // まわりの暗さを入れておく、立体の升目（1升 12.5cm 相当）
 
 // ---- シェーダー
@@ -166,7 +166,7 @@ void main(){
 // 光のにじみ（いつもカメラを向く四角に、中心ほど明るい円を足す）
 export const haloVert = /* glsl */`precision highp float; in vec3 position; in vec4 iP; in vec4 iC; uniform mat4 modelMatrix,viewMatrix,projectionMatrix; uniform vec3 uCam; out vec2 vU; out vec4 vC; out float vA; void main(){ vA=iC.a>=2.?(iP.w<.05?.95:.12):iP.w<.32?.15:.72; vec3 p=(modelMatrix*vec4(iP.xyz,1.)).xyz, d=normalize(uCam-p); vec4 v=viewMatrix*vec4(p+d*min(iP.w*.55,.35),1.); v.xy+=position.xy*iP.w; vU=position.xy; vC=iC; gl_Position=projectionMatrix*v; }`;
 export const haloFrag = /* glsl */`precision highp float; in vec2 vU; in vec4 vC; in float vA; uniform vec2 uHalo; out vec4 o; void main(){ float d=dot(vU,vU); if(d>1.) discard; float g=pow(1.-d,2.)*(.35+.65*exp(-d*7.))*fract(vC.a)*(vC.a<1.?uHalo.x:vC.a<2.?uHalo.y:1.); o=vec4(vC.rgb*g,g*vA); }`; // 光源のそばは明るさを足し、まわりは明かりの色に近づける（白く飛ばさない）。vC.a: 整数部=種類（豆電球・ランプ・いつも）、小数部=強さ
-export const floorShadowFrag = /* glsl */`precision highp float; in vec2 vU; out vec4 o; uniform float uK; float bx(vec2 p,vec2 c,vec2 h){ vec2 d=abs(p-c)-h; return length(max(d,0.))+min(max(d.x,d.y),0.); } void main(){ float a=.34*exp(-max(0.,bx(vU,vec2(-.12),vec2(3.5)))/.28)+.20*exp(-max(0.,bx(vU,vec2(-1.1,.2),vec2(3.1,3.2)))/.85); o=vec4(vec3(.50,.36,.26),a*uK*smoothstep(7.5,4.5,max(abs(vU.x),abs(vU.y)))); }`;
+export const floorShadowFrag = /* glsl */`precision highp float; in vec2 vU; out vec4 o; uniform float uK; float bx(vec2 p,vec2 c,vec2 h){ vec2 d=abs(p-c)-h; return length(max(d,0.))+min(max(d.x,d.y),0.); } void main(){ float a=.34*exp(-max(0.,bx(vU,vec2(-.12),vec2(${(RS - 0.1).toFixed(2)})))/.28)+.20*exp(-max(0.,bx(vU,vec2(-.9,.2),vec2(${(RS * 0.86).toFixed(2)},${(RS * 0.89).toFixed(2)})))/.85); o=vec4(vec3(.50,.36,.26),a*uK*smoothstep(7.5,4.5,max(abs(vU.x),abs(vU.y)))); }`;
 export const floorShadowVert = /* glsl */`precision highp float; in vec3 position; uniform mat4 viewMatrix,projectionMatrix; out vec2 vU; void main(){ vU=position.xz; gl_Position=projectionMatrix*viewMatrix*vec4(position,1.); }`;
 // 雪景色の絵（窓の外と、モニターで共通）。house=1 で、明かりのついた家も描く
 const ART = /* glsl */`
@@ -226,7 +226,7 @@ void main(){
 #ifdef FADE
   if(ign(gl_FragCoord.xy)>uFade) discard;
 #endif
-  vec3 V=normalize(vW-uCam); vec2 b=vec2(-vW.z+1.4,vW.y), par=vec2(-V.z,V.y)/max(.15,-V.x), p=b+vec2(0.,.62)+par*1.05;
+  vec3 V=normalize(vW-uCam); vec2 b=vec2(-vW.z+${(WIN.z - 0.72).toFixed(3)},vW.y), par=vec2(-V.z,V.y)/max(.15,-V.x), p=b+vec2(0.,.62)+par*1.05;
   vec3 c=art(p,uSkyA,uSkyB,uSnow,0.); vec2 g=floor(p*9.); c+=step(.955,hash1(g))*smoothstep(.45,.0,length(fract(p*9.)-.5))*uStars*smoothstep(2.0,3.6,p.y);
   o=enc(flakes(c,vW.zy,par*.5,uSnow,uTime));
 }`;
@@ -264,13 +264,13 @@ export function shell() {
   const sy = y0 - 0.025, r = rng(12);
   b.group({ at: [X + 0.2, sy, z1 - 0.14] }, () => { b.add(cyl(0.1, 0.085, 0.05, 28, 0.015), 1, T.GLAZE, { at: [0, 0.025, 0] }).add(lathe([[0.03, 0.04], [0.06, 0.08], [0.062, 0.13], [0.028, 0.19], [0.022, 0.3]], 24), 1, T.GLAZE); const g = lathe([[0.215, 0.27], [0.13, 0.62], [0.12, 0.625], [0.2, 0.27]], 72, false), P = g.attributes.position; for (let i = 0; i < P.count; i++) { const a = Math.atan2(P.getZ(i), P.getX(i)), k = 1 + 0.035 * Math.sin(a * 24); P.setX(i, P.getX(i) * k); P.setZ(i, P.getZ(i) * k); } g.computeVertexNormals(); b.add(g, 6, T.GLOW).add(ball(0.05, 14), 6, T.GLOW, { at: [0, 0.4, 0], tint: 1.4 }); });
   b.group({ at: [X + 0.2, sy, z0 + 0.16] }, () => { b.add(cyl(0.085, 0.105, 0.15, 28, 0.02), 1, T.GLAZE, { at: [0, 0.075, 0] }).add(cyl(0.092, 0.092, 0.01, 20, 0.003), 5, T.CLOTH, { at: [0, 0.148, 0], tint: 0.35 }); for (let i = 0; i < 26; i++) leafAt(b, [Math.sin(i * 2.4) * 0.03, 0.14, Math.cos(i * 2.4) * 0.03], i * 137.5, 12 + 58 * Math.sqrt(i / 26), 0.22, 7, 0.75 + r() * 0.4); });
-  // 雪山と月の絵
-  b.group({ at: [X + 0.035, 2.72, 0.12], rot: [0, 90, 0] }, () => { b.add(box(0.98, 1.24, 0.06, 0.02), 8, T.WOOD, { axis: 1 }).add(box(0.86, 1.12, 0.012, 0.003, 1), 1, T.PAINT, { at: [0, 0, 0.028] }).add(box(0.7, 0.94, 0.006, 0.002, 1), 3, T.PAINT, { at: [0, 0, 0.035] });
+  // 雪山と月の絵。奥の壁の、机と本だなの間
+  (b => { b.group({ at: [PIC_X, 2.72, -RS + 0.035], rot: [0, 0, 0] }, () => { b.add(box(0.98, 1.24, 0.06, 0.02), 8, T.WOOD, { axis: 1 }).add(box(0.86, 1.12, 0.012, 0.003, 1), 1, T.PAINT, { at: [0, 0, 0.028] }).add(box(0.7, 0.94, 0.006, 0.002, 1), 3, T.PAINT, { at: [0, 0, 0.035] });
     const flat = (pts, s, z, tint = 1) => b.add(new THREE.ShapeGeometry(new THREE.Shape(pts.map(V2))), s, T.PAINT, { at: [0, 0, z], tint }); flat([[-0.35, -0.47], [0.35, -0.47], [0.35, -0.16], [0.12, -0.1], [-0.12, -0.14], [-0.35, -0.08]], 1, 0.0402); flat([[-0.3, -0.12], [-0.07, 0.13], [0.0, 0.08], [0.08, 0.13], [0.33, -0.13], [0.12, -0.12]], 1, 0.0398, 0.86); flat([[-0.14, 0.05], [-0.07, 0.13], [0.0, 0.05], [-0.04, 0.07], [-0.08, 0.03]], 1, 0.0406); for (const [x, y, h] of [[-0.26, -0.27, 0.26], [-0.16, -0.3, 0.19], [0.22, -0.24, 0.3], [0.31, -0.28, 0.22]]) for (let k = 0; k < 3; k++) { const w = 0.075 * (1 - k * 0.24) * h / 0.22; flat([[x - w, y + h * k * 0.27], [x + w, y + h * k * 0.27], [x, y + h * (k * 0.27 + 0.46)]], 3, 0.041 + k * 0.0004, 0.62 + k * 0.07); }
     const ink = (pts, r2 = 0.0035) => b.add(tube(pts.map(p => [p[0], p[1], 0.0425]), r2, pts.length * 4, 4), 5, T.PAINT, { tint: 0.42 }); ink([[-0.33, -0.15], [-0.2, 0.0], [-0.07, 0.13], [0.0, 0.07], [0.08, 0.13], [0.2, 0.0], [0.33, -0.14]]); ink([[-0.14, 0.05], [-0.1, 0.02], [-0.07, 0.06], [-0.03, 0.03], [0.0, 0.07]]); ink([[-0.3, -0.38], [-0.1, -0.33], [0.05, -0.36], [0.2, -0.32]], 0.0025); ink([[-0.12, -0.2], [0.0, -0.16], [0.08, -0.2]], 0.0025);
-    const m = new THREE.Shape(); m.absarc(0, 0, 0.05, 0.9, 5.2, false); m.absarc(0.026, 0.012, 0.042, 5.0, 1.15, true); b.add(new THREE.ShapeGeometry(m, 20), 6, T.PAINT, { at: [0.2, 0.31, 0.0405] }); for (let i = 0; i < 16; i++) b.add(new THREE.CircleGeometry(0.005 + r() * 0.004, 8), 1, T.PAINT, { at: [-0.31 + r() * 0.62, 0.17 + r() * 0.27, 0.0405] }); });
+    const m = new THREE.Shape(); m.absarc(0, 0, 0.05, 0.9, 5.2, false); m.absarc(0.026, 0.012, 0.042, 5.0, 1.15, true); b.add(new THREE.ShapeGeometry(m, 20), 6, T.PAINT, { at: [0.2, 0.31, 0.0405] }); for (let i = 0; i < 16; i++) b.add(new THREE.CircleGeometry(0.005 + r() * 0.004, 8), 1, T.PAINT, { at: [-0.31 + r() * 0.62, 0.17 + r() * 0.27, 0.0405] }); }); })(back);
   // 壁の棚: 本、うさぎ、ふわの写真、星のランプ、つるの植物
-  b.group({ at: [X + 0.24, 2.98, -1.98], rot: [0, 90, 0] }, () => { b.add(box(2.7, 0.085, 0.46, 0.03, 4), 5, T.WOOD, { axis: 0 }); for (const x of [-1.05, 1.05]) b.add(box(0.06, 0.13, 0.3, 0.02), 5, T.WOOD, { at: [x, -0.09, -0.06], axis: 1, tint: 0.95 });
+  b.group({ at: [X + 0.24, 2.98, BOARD_Z], rot: [0, 90, 0] }, () => { b.add(box(2.7, 0.085, 0.46, 0.03, 4), 5, T.WOOD, { axis: 0 }); for (const x of [-1.05, 1.05]) b.add(box(0.06, 0.13, 0.3, 0.02), 5, T.WOOD, { at: [x, -0.09, -0.06], axis: 1, tint: 0.95 });
     b.group({ at: [0, 0.043, 0] }, () => { books(b, r, -0.98, -0.28, { h: 0.56, d: 0.32, slots: [1, 4, 8, 3, 4, 3], lean: false, ink: 5 }); b.group({ at: [0.02, 0, 0.02], rot: [0, -34, 0], scale: 0.64 }, () => bunny(b, { skin: 1, pink: 9, dark: 5 })); photo(b, { at: [0.4, 0, 0.0], rot: [-9, -14, 0] }, 0.32, 0.4, 5, 3, 1, 9, 5, 'bunny');
       b.group({ at: [0.76, 0, 0] }, () => starLamp(b, 5, 6, 1));
       b.group({ at: [1.12, 0, 0] }, () => { pothos(b, r, { pot: 1, R: 0.18, leaf: 7, n: 40, s: 0.145 }); vine(b, [[0.05, 0.24, 0.12], [0.1, 0.16, 0.27], [0.12, -0.1, 0.3], [0.09, -0.42, 0.3], [0.14, -0.78, 0.28]], 13, 0.13, 7, r); vine(b, [[-0.06, 0.24, 0.13], [-0.1, 0.14, 0.28], [-0.08, -0.12, 0.31], [-0.12, -0.44, 0.29]], 8, 0.12, 7, r); });

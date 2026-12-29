@@ -63,7 +63,7 @@ function stepWalls(dt) { for (const [k, axis] of [['left', 'x'], ['back', 'z']])
 { const sh = W.shell(), gl = W.garland(); wallMesh(sh.floor, null, shellPal); wallMesh(sh.left, 'left', shellPal).userData.lodKey = 'wall_left'; wallMesh(sh.back, 'back', shellPal); wallShadow = new THREE.Mesh(W.wallThings(sh.left), depthMat); wallShadow.updateMatrixWorld(); sRoom.add(wallShadow); wallMesh(gl, 'left', [hex('#ffe6bf'), hex('#e8d5bd'), ...shellPal.slice(2)]);
   const P = [], C = [], spot = (p, r, c, kind, k) => { P.push(...p, r); C.push(...c, kind + k); }, warm = [1.0, 0.66, 0.30], deep = [1.0, 0.72, 0.40]; // [場所, 大きさ, 色, 種類, 強さ]
   gl.userData.spots.forEach((p, i) => { spot(p, 0.16, warm, 0, 0.36); if (i % 5 === 2) spot(p, 0.66, deep, 0, 0.26); }); // 1つずつの光と、まわりの大きなにじみ
-  spot([-W.RS + 0.2, W.WIN.y - W.WIN.h + 0.42, W.WIN.z + W.WIN.w - 0.14], 0.95, deep, 1, 0.42); spot([-W.RS + 0.2, W.WIN.y - W.WIN.h + 0.42, W.WIN.z + W.WIN.w - 0.14], 0.31, warm, 1, 0.30); spot([-W.RS + 0.24, 3.47, -2.74], 1.0, deep, 1, 0.34); spot([-W.RS + 0.24, 3.47, -2.74], 0.31, [1.0, 0.70, 0.36], 1, 0.10);
+  spot([-W.RS + 0.2, W.WIN.y - W.WIN.h + 0.42, W.WIN.z + W.WIN.w - 0.14], 0.95, deep, 1, 0.42); spot([-W.RS + 0.2, W.WIN.y - W.WIN.h + 0.42, W.WIN.z + W.WIN.w - 0.14], 0.31, warm, 1, 0.30); spot([-W.RS + 0.24, 3.47, W.STAR_Z], 1.0, deep, 1, 0.34); spot([-W.RS + 0.24, 3.47, W.STAR_Z], 0.31, [1.0, 0.70, 0.36], 1, 0.10);
   { const h = halo(P, C); scene.add(h); walls.left.set.push(h); h.userData = {}; }
   const fs = new THREE.Mesh(new THREE.PlaneGeometry(16, 16).rotateX(-Math.PI / 2).translate(0, -0.31, 0), raw(W.floorShadowVert, W.floorShadowFrag, { uK: F(1) }, {})); fs.frustumCulled = false; fs.renderOrder = 0; scene.add(fs);
   const v = new THREE.PlaneGeometry(2 * W.WIN.w, 2 * W.WIN.h); v.setAttribute('aMat', new THREE.Float32BufferAttribute(new Float32Array(16), 4)); const win = wallMesh(v, 'left', shellPal, W.viewFrag); win.position.set(-W.RS - 0.12, W.WIN.y, W.WIN.z); win.rotation.y = Math.PI / 2; win.renderOrder = 4; }
@@ -99,7 +99,7 @@ function hideTufts() { for (const it of items) { const f = it.mesh.userData.tuft
   for (const [g, n] of [[f.G, 'iA'], [f.G, 'iN'], [f.G, 'iB'], [f.pg, 'position'], [f.pg, 'iN'], [f.pg, 'iB']]) g.attributes[n].needsUpdate = true; } }
 function refresh() { actor?.remap(); // 家具の影と、まわりの暗さを計算し直す（動かした時だけ）
   rev++; hideTufts(); W.bakeVoxels(vox, items); renderer.setRenderTarget(roomRT); renderer.clear(); renderer.render(sRoom, roomCam);
-  lights = [{ p: V3(-W.RS + 0.42, W.WIN.y - W.WIN.h + 0.5, W.WIN.z + W.WIN.w - 0.14), color: [1.0, 0.52, 0.19], power: 0.8 }, { p: V3(-W.RS + 0.42, 3.42, -2.74), color: [1.0, 0.52, 0.19], power: 0.55 }, { p: V3(-W.RS + 0.6, W.WIN.y + 0.3, W.WIN.z), color: [1.0, 0.52, 0.19], power: 0.38, bulbs: true }]; // 窓台のランプ、星のランプ、豆電球
+  lights = [{ p: V3(-W.RS + 0.42, W.WIN.y - W.WIN.h + 0.5, W.WIN.z + W.WIN.w - 0.14), color: [1.0, 0.52, 0.19], power: 0.8 }, { p: V3(-W.RS + 0.42, 3.42, W.STAR_Z), color: [1.0, 0.52, 0.19], power: 0.55 }, { p: V3(-W.RS + 0.6, W.WIN.y + 0.3, W.WIN.z), color: [1.0, 0.52, 0.19], power: 0.38, bulbs: true }]; // 窓台のランプ、星のランプ、豆電球
   const pc = items.find(i => i.id === 'desk'); U.uPtPos.value[3].set(0, -9, 0); if (pc) lights.push({ p: V3(...PC_LIGHT).applyAxisAngle(V3(0, 1, 0), pc.rot).add(V3(pc.x, 0, pc.z)), color: [0.30, 0.58, 1.0], power: 1.15, always: true }); // PCの青白い光。机と一緒に動く
   lights.forEach((l, k) => U.uPtPos.value[k].copy(l.p));
 }
@@ -115,8 +115,8 @@ function bake(now) { const targets = [], add = (m, own) => { if (!m.isMesh || !(
   if (!baker.start({ targets, solids: [wallShadow, ...items.map(i => i.shadow)], movers: PROP_ID.map(n => props[n].sg), homes: PROP_ID.map(n => V3().setFromMatrixPosition(props[n].home)) })) return; if (now) { while (!baker.step(8)); R.uBaked.value = 1; rev++; } }
 function stepBake(dt) { if (baker.busy && baker.step(4)) { R.uBaked.value = 1; rev++; } PROP_ID.forEach((n, i) => { const p = props[n], a = p.world.elements, b = p.home.elements, on = p.g.visible && Math.hypot(a[12] - b[12], a[13] - b[13], a[14] - b[14]) < 0.03 ? 1 : 0, v = R.uOn.value, o = v[i]; v[i] = Math.abs(on - o) < 0.01 ? on : o + (on - o) * Math.min(1, dt * 9); if (v[i] !== o) rev++; }); }
 const Q = Math.PI / 2;
-export const DEFAULT = [ // もらった部屋の絵の配置
-  { id: 'desk', x: -2.64, z: -1.0, rot: Q, c: 0 }, { id: 'chair', x: -2.2, z: 1.92, rot: Q - 0.2, c: 0 }, { id: 'rug', x: 0.61, z: 0.62, rot: 0, c: 0 }, { id: 'shelf', x: 2.28, z: -3.28, rot: 0, c: 0 }, { id: 'bed', x: 2.28, z: -1.46, rot: 0, c: 0 }, { id: 'cushion', x: -2.3, z: 3.02, rot: 0.08, c: 0 }, { id: 'slippers', x: -0.42, z: 3.14, rot: 0.2, c: 0 },
+export const DEFAULT = [ // 家具をまん中に寄せた配置。7つの行動が全部できるように、机の前と、ソファの前を空けてある
+  { id: 'desk', x: -2.11, z: -1.11, rot: Q, c: 0 }, { id: 'chair', x: -1.42, z: 1.56, rot: Q + 0.15, c: 0 }, { id: 'rug', x: 0.2, z: 0.34, rot: 0, c: 0 }, { id: 'shelf', x: 1.72, z: -2.72, rot: 0, c: 0 }, { id: 'bed', x: 1.68, z: -0.86, rot: 0, c: 0 }, { id: 'cushion', x: 0.08, z: 2.46, rot: 0.08, c: 0 }, { id: 'slippers', x: 1.18, z: 2.55, rot: 0.2, c: 0 },
 ];
 const saved = test && !/saved/.test(location.hash) ? { items: DEFAULT, stash: [], saved: false } : layout.load(DEFAULT); saved.items.forEach(addItem); saved.stash.forEach(i => stash.push(i)); if (test) for (const id in CATALOG) if (!items.some(i => i.id === id) && !stash.some(i => i.id === id)) stash.push({ id, c: 0 });
 // 小物 → [のっている家具, その家具から見た場所 x, y, z, 向き(前後, 左右), 大きさ]
@@ -182,7 +182,7 @@ function pick(x, y) { aim(x, y); const { origin: o, direction: d } = ray.ray; le
 let follow = true, seeing = 'near'; // seeing: near=ふわを追う, whole=全体, free=自分で動かした（ここからは勝手に動かさない）
 const controls = makeView({ camera, canvas, pick, onTap: (x, y) => editor?.on ? editor.tap(x, y) : tap(x, y), onFree: () => { follow = false; seeing = 'free'; flyFrom = null; }, grab: (x, y) => editor?.grab(x, y), drag: (x, y) => editor?.drag(x, y), drop: ok => editor?.drop(ok) }); let editor = null;
 let whole = 30, near = 14;
-function resize() { const w = innerWidth, h = innerHeight; if (w < 2 || h < 2) return; const dpr = Math.min(devicePixelRatio, mobile ? 1.75 : 2); Wd = Math.round(w * dpr); Hd = Math.round(h * dpr); renderer.setPixelRatio(dpr); renderer.setSize(w, h, false); target(); camera.aspect = w / h; camera.updateProjectionMatrix(); const t = Math.tan(camera.fov * Math.PI / 360), a = camera.aspect; whole = Math.max(4.6 / t, 5.35 / (t * a)); near = Math.max(2.6 / t, 2.15 / (t * a)); controls.maxDistance = whole * 1.15; }
+function resize() { const w = innerWidth, h = innerHeight; if (w < 2 || h < 2) return; const dpr = Math.min(devicePixelRatio, mobile ? 1.75 : 2); Wd = Math.round(w * dpr); Hd = Math.round(h * dpr); renderer.setPixelRatio(dpr); renderer.setSize(w, h, false); target(); camera.aspect = w / h; camera.updateProjectionMatrix(); const t = Math.tan(camera.fov * Math.PI / 360), a = camera.aspect; whole = Math.max((2.26 + 0.65 * W.RS) / t, (0.27 + 1.41 * W.RS) / (t * a)); near = Math.max(2.6 / t, 2.15 / (t * a)); controls.maxDistance = whole * 1.15; }
 const look = (yaw, pitch, dist, at) => controls.set(yaw, pitch, dist, at);
 // 視点をなめらかに移す
 let flyFrom = null, flyT = 0; const orb = () => ({ at: controls.cur.T.clone(), r: controls.cur.r, yaw: controls.cur.yaw, pitch: controls.cur.pitch }), keep = V3();
