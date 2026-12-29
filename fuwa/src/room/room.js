@@ -122,7 +122,7 @@ const puffs = [], PN = 48, pP = new Float32Array(PN * 4), pC = new Float32Array(
 function stepPuffs(dt) { for (let i = puffs.length; i--;) { const p = puffs[i]; p.t += dt; if (p.t > p.life) { puffs.splice(i, 1); continue; } if (p.g) p.v[1] += p.g * dt; for (let k = 0; k < 3; k++) p.p[k] += p.v[k] * dt; } puffs.forEach((p, i) => { pP.set([...p.p, p.r + (p.grow || 0) * p.t], i * 4); const f = p.g ? 1 : Math.sin(Math.min(1, p.t / p.life) * Math.PI); pC.set([...p.c, 2 + Math.min(0.95, p.k * f)], i * 4); }); puffMesh.geometry.instanceCount = puffs.length; puffMesh.visible = puffs.length > 0; for (const n of ['iP', 'iC']) { const a = puffMesh.geometry.attributes[n]; a.array.set(n === 'iP' ? pP : pC); a.needsUpdate = true; } }
 function placeFuwa(dt = 1) {
   const { A, C } = actor, k = 1 - Math.exp(-dt * 5), B = fuwa.rig.byName; pos.set(A.x, A.y, A.z); face = A.yaw; center.setFromMatrixPosition(B.spine.matrixWorld).lerp(tmp.setFromMatrixPosition(B.head.matrixWorld), 0.35); R.uFuwa.value.set(center.x, A.y, center.z, Math.max(0, A.ground)); R.uFuwaRot.value.set(Math.cos(face), Math.sin(face));
-  const op = s => Math.min(1, Math.max(0, (Math.hypot(C['h' + s][0] - (s === 'L' ? 0.672 : -0.672), C['h' + s][1] - 0.575, C['h' + s][2] + 0.072) - 0.08) / 0.22)), hd = actor.hold ? 1 : 0; U.uOpen.value.set(Math.max(hd, op('L')), Math.max(hd, op('R')), A.y > 0.2 ? 1 : 0);
+  const Hd = s => (actor.hands || [C.hL, C.hR])[s === 'L' ? 0 : 1], op = s => Math.min(1, Math.max(0, (Math.hypot(Hd(s)[0] - (s === 'L' ? 0.672 : -0.672), Hd(s)[1] - 0.575, Hd(s)[2] + 0.072) - 0.08) / 0.22)), hd = actor.hold ? 1 : 0; U.uOpen.value.set(Math.max(hd, op('L')), Math.max(hd, op('R')), A.y > 0.2 ? 1 : 0);
   let a = 0; for (let i = 0; i < 8; i++) { const t = i * Math.PI / 4; a += W.voxAt(vox, center.x + Math.cos(t) * 0.85, center.y - 0.3, center.z + Math.sin(t) * 0.85); }
   const ray = (d, n = 9) => { let v = 1; for (let i = 1; i <= n; i++) v *= 1 - 0.8 * W.voxAt(vox, center.x + d.x * (0.45 + i * 0.3), center.y + 0.1 + d.y * (0.45 + i * 0.3), center.z + d.z * (0.45 + i * 0.3)); return v; };
   lit.lerp(tmp.set(1.1 - 0.4 * a / 8, ray(cur.sunDir), 0.4 + 0.7 * ray(L)), k); U.uRoomLit.value.copy(lit); U.uCamR; }
@@ -180,7 +180,7 @@ addEventListener('resize', resize); resize(); setHour(test ? 'day' : hourNow());
 document.getElementById('wait')?.remove();
 let want = hour, wake = 0; const touch = () => { wake = performance.now(); }, focus = center.clone(), delta = V3();
 // 「ふわ」の時だけ、カメラがふわを追いかけて、見やすい角度へゆっくり回る
-const ANGLE = { pc: [-0.16, 0.52], cocoa: [0.62, 0.22], read: [0.42, 0.26], water: [0.02, 0.24], dance: [0.55, 0.24], sleep: [0.62, 0.50], sofa: [0.72, 0.24] }; // 行動ごとの、見やすい角度 [向き, 見下ろす角度]
+const ANGLE = { pc: [-0.16, 0.52], cocoa: [0.62, 0.22], read: [0.42, 0.26], water: [-0.22, 0.20], dance: [0.55, 0.24], sleep: [0.62, 0.50], sofa: [0.72, 0.24] }; // 行動ごとの、見やすい角度 [向き, 見下ろす角度]
 function stepCamera(dt) { delta.copy(center); delta.y = Math.max(1, center.y); delta.sub(focus).multiplyScalar(1 - Math.exp(-dt * 2.2)); focus.add(delta); if (!follow || flyFrom) return; controls.shift(delta); const y = ANGLE[actor.doing]; if (y === undefined) return; const g = controls.goal, k = 1 - Math.exp(-dt * 0.9); g.yaw += Math.max(-0.5 * dt, Math.min(0.5 * dt, (y[0] - g.yaw) * k)); g.pitch += (y[1] - g.pitch) * k * 0.6; }
 // タップ: ふわなら返事、家具や小物なら、そこへ行く
 const TAP = { desk: 'pc', chair: 'sofa', bed: 'read', rug: 'dance', bunny: 'sleep', mug: 'cocoa', book: 'read' }, PLANT = V3(1.6 * DS, 1.2, 0.56 * DS); // 机のはしの植物をタップしたら、水やり
