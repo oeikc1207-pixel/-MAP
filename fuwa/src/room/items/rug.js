@@ -1,0 +1,11 @@
+import * as THREE from 'three';
+import { smax } from '../soft.js';
+import { T, box } from '../shapes.js';
+
+// ---- ラグ。うねった溝のある、ふかふかの面
+const carve = (x, z) => { const n = Math.sin(x * 1.25 + 1.7 * Math.sin(z * 0.8 + 0.4)) + Math.sin(z * 1.5 + 1.4 * Math.sin(x * 0.9 + 1.1)) * 0.9 + 0.16 * Math.sin(x * 4.3 + z * 2.1) + 0.12 * Math.sin(z * 5.1 - x * 2.7), g = Math.exp(-((n - 0.35) ** 2) / 0.010) + Math.exp(-((n + 0.75) ** 2) / 0.012); return Math.min(1, g) * Math.min(1, Math.max(0, Math.hypot(x - 1.95, z - 2.05) - 0.85) * 3); };
+const rugEdge = (x, z, w, d) => { const r = 0.34, a = Math.abs(x) - w / 2 + r, b = Math.abs(z) - d / 2 + r, box = Math.hypot(Math.max(a, 0), Math.max(b, 0)) + Math.min(Math.max(a, b), 0) - r; return smax(box, (-(x + 0.555) * 0.707 + (z - 2.62) * 0.707), 0.3) + 0.012 * Math.sin(x * 5 + z * 3) * Math.sin(z * 6); };
+export const rugH = (x, z, w = 5.02, d = 5.3) => { const e = Math.min(1, Math.max(0, -rugEdge(x, z, w, d) / 0.09)); return Math.sqrt(e * (2 - e)) * (0.09 - 0.045 * carve(x, z)); };
+function rugBase(w, d, nx = 48, nz = 52) { const g = new THREE.PlaneGeometry(w, d, nx, nz).rotateX(-Math.PI / 2), P = g.attributes.position, C = []; for (let i = 0; i < P.count; i++) { let x = P.getX(i), z = P.getZ(i); const e = rugEdge(x, z, w, d); if (e > 0) { for (let k = 0; k < 6; k++) { const q = rugEdge(x, z, w, d), h = 0.01, gx = rugEdge(x + h, z, w, d) - q, gz = rugEdge(x, z + h, w, d) - q, l = Math.hypot(gx, gz) || 1; if (q < 0.002) break; x -= gx / l * q; z -= gz / l * q; } } P.setXYZ(i, x, Math.max(0.004, rugH(x, z, w, d)), z); C.push(1 - 0.24 * carve(x, z)); } g.setAttribute('tint', new THREE.Float32BufferAttribute(C, 1)); const N = g.attributes.normal, n = new THREE.Vector3(), h = 0.03, cl = v => Math.max(-1.1, Math.min(1.1, v)); for (let i = 0; i < P.count; i++) { const x = P.getX(i), z = P.getZ(i); n.set(cl((rugH(x - h, z, w, d) - rugH(x + h, z, w, d)) / (2 * h)), 1, cl((rugH(x, z - h, w, d) - rugH(x, z + h, w, d)) / (2 * h))).normalize(); N.setXYZ(i, n.x, n.y, n.z); } return g; }
+
+export default { id: 'rug', name: 'ラグ', order: 5, tap: 'dance', size: [5.02, 5.3], flat: true, tuft: [560, 1, 0], occ: [], colors: [['#f5e0ce'], ['#ece0d2'], ['#e8d3c4'], ['#dfe0d0']], make(b, fine) { b.add(fine ? rugBase(5.02, 5.3, 136, 140) : rugBase(5.02, 5.3, 58, 60), 0, T.BOUCLE, { axis: 1 }); } };

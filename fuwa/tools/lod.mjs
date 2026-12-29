@@ -1,0 +1,5 @@
+// 部屋の中で使う、ふわの粗い体を作る（assets/fuwa.bin はそのまま。面のつなぎ方だけを assets/fuwa_lod.bin に書く）
+import fs from 'node:fs'; import { MeshoptSimplifier as M } from 'meshoptimizer'; import { unpack } from '../src/data.js';
+await M.ready; const meta = JSON.parse(fs.readFileSync('assets/fuwa.json')), g = unpack(new Uint8Array(fs.readFileSync('assets/fuwa.bin')), meta), parts = [], sec = {}; let off = 0;
+for (const [k, ratio, err] of [['body', 0.3, 0.004], ['coat', 0.28, 0.0016], ['scarf', 0.6, 0.004]]) { const [s, n] = meta.ranges[k], src = Uint32Array.from(g.idx.subarray(s, s + n)), [I, e] = M.simplify(src, g.pos, 3, Math.floor(n * ratio / 3) * 3, err, ['LockBorder']); sec[k] = [off, I.length]; off += I.length; parts.push(Buffer.from(I.buffer, I.byteOffset, I.byteLength)); console.log(k, n / 3, '→', I.length / 3, '三角形  形のずれ', (e * 100).toFixed(2) + '%'); }
+fs.writeFileSync('assets/fuwa_lod.bin', Buffer.concat(parts)); fs.writeFileSync('assets/fuwa_lod.json', JSON.stringify(sec)); console.log((off * 4 / 1e3).toFixed(0) + 'KB');
